@@ -1,0 +1,30 @@
+import { requireAuth } from "@/lib/auth/permissions";
+import { createClient } from "@/lib/supabase/server";
+import { AppShell } from "@/components/layout/app-shell";
+
+export default async function PortalLayout({ children }: { children: React.ReactNode }) {
+  const ctx = await requireAuth();
+  const supabase = await createClient();
+
+  const { count } = await supabase
+    .from("notifications")
+    .select("*", { count: "exact", head: true })
+    .eq("recipient_id", ctx.userId)
+    .eq("is_read", false);
+
+  return (
+    <AppShell
+      mode="portal"
+      user={{
+        fullName: ctx.fullName,
+        email: ctx.email,
+        roles: ctx.roles,
+        permissions: Array.from(ctx.permissions),
+        isAdminOrRep: ctx.isAdminOrRep,
+      }}
+      unreadNotifications={count ?? 0}
+    >
+      {children}
+    </AppShell>
+  );
+}
