@@ -1,5 +1,4 @@
 import type {
-  Department,
   GlobalSearchResult,
   GradeRule,
   StudentStatus,
@@ -14,7 +13,7 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[];
 
-export interface Database {
+export type Database = {
   __InternalSupabase: {
     PostgrestVersion: "12";
   };
@@ -135,7 +134,14 @@ export interface Database {
         ];
       };
       departments: {
-        Row: Department & {
+        Row: {
+          id: string;
+          code: string;
+          name: string;
+          capacity: number;
+          hod_name: string | null;
+          description: string;
+          is_active: boolean;
           created_at: string;
           updated_at: string;
         };

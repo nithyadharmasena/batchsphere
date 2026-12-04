@@ -17,7 +17,7 @@ export type StudentStatus =
 
 export type VerificationStatus = "unverified" | "pending" | "verified" | "rejected";
 
-export interface Profile {
+export type Profile = {
   id: string;
   email: string;
   full_name: string;
@@ -26,9 +26,9 @@ export interface Profile {
   notification_preferences: Record<string, boolean>;
   created_at: string;
   updated_at: string;
-}
+};
 
-export interface Department {
+export type Department = {
   id: string;
   code: string;
   name: string;
@@ -36,9 +36,9 @@ export interface Department {
   hod_name: string | null;
   description: string;
   is_active: boolean;
-}
+};
 
-export interface Student {
+export type Student = {
   id: string;
   profile_id: string | null;
   registration_number: string;
@@ -59,16 +59,16 @@ export interface Student {
   emergency_contact: string | null;
   created_at: string;
   updated_at: string;
-}
+};
 
-export interface GradeRule {
+export type GradeRule = {
   grade: string;
   min_marks: number;
   max_marks: number;
   grade_point: number;
-}
+};
 
-export interface GlobalSearchResult {
+export type GlobalSearchResult = {
   entity_type: "student" | "module" | "announcement" | "event" | "task" | "document";
   entity_id: string;
   title: string;
@@ -76,4 +76,4 @@ export interface GlobalSearchResult {
   badge: string;
   url_path: string;
   rank_score: number;
-}
+};
