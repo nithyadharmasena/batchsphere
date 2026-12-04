@@ -11,7 +11,9 @@ export default async function AdminRepresentativesPage() {
     supabase.from("roles").select("id, slug, name, description").order("hierarchy_level"),
     supabase
       .from("user_roles")
-      .select("id, profile:profiles(id, full_name, email), role:roles(id, slug, name)"),
+      .select(
+        "id, profile:profiles!user_roles_profile_id_fkey(id, full_name, email), role:roles(id, slug, name)"
+      ),
   ]);
 
   return (

@@ -1,12 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
+import type { Json } from "@/types/supabase";
 
 export async function recordAuditLog(params: {
   actorId: string;
   action: string;
   entityType: string;
   entityId?: string;
-  oldValues?: Record<string, unknown> | null;
-  newValues?: Record<string, unknown> | null;
+  oldValues?: Record<string, Json | undefined> | null;
+  newValues?: Record<string, Json | undefined> | null;
 }) {
   try {
     const supabase = await createClient();

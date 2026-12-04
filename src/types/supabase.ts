@@ -1,0 +1,1412 @@
+import type {
+  Department,
+  GlobalSearchResult,
+  GradeRule,
+  StudentStatus,
+  VerificationStatus,
+} from "./database";
+
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[];
+
+export interface Database {
+  __InternalSupabase: {
+    PostgrestVersion: "12";
+  };
+  public: {
+    Tables: {
+      profiles: {
+        Row: {
+          id: string;
+          email: string;
+          full_name: string;
+          avatar_url: string | null;
+          theme_preference: "light" | "dark" | "system";
+          notification_preferences: Record<string, boolean>;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id: string;
+          email: string;
+          full_name?: string;
+          avatar_url?: string | null;
+          theme_preference?: "light" | "dark" | "system";
+          notification_preferences?: Record<string, boolean>;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          email?: string;
+          full_name?: string;
+          avatar_url?: string | null;
+          theme_preference?: "light" | "dark" | "system";
+          notification_preferences?: Record<string, boolean>;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      roles: {
+        Row: {
+          id: string;
+          slug: string;
+          name: string;
+          description: string;
+          hierarchy_level: number;
+          is_system: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          slug: string;
+          name: string;
+          description?: string;
+          hierarchy_level?: number;
+          is_system?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          slug?: string;
+          name?: string;
+          description?: string;
+          hierarchy_level?: number;
+          is_system?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      permissions: {
+        Row: {
+          id: string;
+          key: string;
+          module: string;
+          description: string;
+        };
+        Insert: {
+          id?: string;
+          key: string;
+          module: string;
+          description?: string;
+        };
+        Update: {
+          id?: string;
+          key?: string;
+          module?: string;
+          description?: string;
+        };
+        Relationships: [];
+      };
+      role_permissions: {
+        Row: {
+          role_id: string;
+          permission_id: string;
+        };
+        Insert: {
+          role_id: string;
+          permission_id: string;
+        };
+        Update: {
+          role_id?: string;
+          permission_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "role_permissions_role_id_fkey";
+            columns: ["role_id"];
+            isOneToOne: false;
+            referencedRelation: "roles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "role_permissions_permission_id_fkey";
+            columns: ["permission_id"];
+            isOneToOne: false;
+            referencedRelation: "permissions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      departments: {
+        Row: Department & {
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          name: string;
+          capacity?: number;
+          hod_name?: string | null;
+          description?: string;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          code?: string;
+          name?: string;
+          capacity?: number;
+          hod_name?: string | null;
+          description?: string;
+          is_active?: boolean;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      user_roles: {
+        Row: {
+          id: string;
+          profile_id: string;
+          role_id: string;
+          department_id: string | null;
+          assigned_by: string | null;
+          assigned_at: string;
+        };
+        Insert: {
+          id?: string;
+          profile_id: string;
+          role_id: string;
+          department_id?: string | null;
+          assigned_by?: string | null;
+          assigned_at?: string;
+        };
+        Update: {
+          id?: string;
+          profile_id?: string;
+          role_id?: string;
+          department_id?: string | null;
+          assigned_by?: string | null;
+          assigned_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "user_roles_profile_id_fkey";
+            columns: ["profile_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "user_roles_role_id_fkey";
+            columns: ["role_id"];
+            isOneToOne: false;
+            referencedRelation: "roles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "user_roles_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "user_roles_assigned_by_fkey";
+            columns: ["assigned_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      students: {
+        Row: {
+          id: string;
+          profile_id: string | null;
+          registration_number: string;
+          index_number: string | null;
+          full_name: string;
+          email: string;
+          phone: string | null;
+          personal_email: string | null;
+          department_id: string | null;
+          status: StudentStatus;
+          verification_status: VerificationStatus;
+          verified_by: string | null;
+          verified_at: string | null;
+          rejection_reason: string | null;
+          bio: string;
+          address: string | null;
+          emergency_contact: string | null;
+          metadata: Record<string, Json>;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          profile_id?: string | null;
+          registration_number: string;
+          index_number?: string | null;
+          full_name: string;
+          email: string;
+          phone?: string | null;
+          personal_email?: string | null;
+          department_id?: string | null;
+          status?: StudentStatus;
+          verification_status?: VerificationStatus;
+          verified_by?: string | null;
+          verified_at?: string | null;
+          rejection_reason?: string | null;
+          bio?: string;
+          address?: string | null;
+          emergency_contact?: string | null;
+          metadata?: Record<string, Json>;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          profile_id?: string | null;
+          registration_number?: string;
+          index_number?: string | null;
+          full_name?: string;
+          email?: string;
+          phone?: string | null;
+          personal_email?: string | null;
+          department_id?: string | null;
+          status?: StudentStatus;
+          verification_status?: VerificationStatus;
+          verified_by?: string | null;
+          verified_at?: string | null;
+          rejection_reason?: string | null;
+          bio?: string;
+          address?: string | null;
+          emergency_contact?: string | null;
+          metadata?: Record<string, Json>;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "students_profile_id_fkey";
+            columns: ["profile_id"];
+            isOneToOne: true;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "students_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "students_verified_by_fkey";
+            columns: ["verified_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      student_import_batches: {
+        Row: {
+          id: string;
+          filename: string;
+          total_rows: number;
+          imported_rows: number;
+          duplicate_rows: number;
+          error_rows: number;
+          errors_json: Json;
+          imported_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          filename: string;
+          total_rows?: number;
+          imported_rows?: number;
+          duplicate_rows?: number;
+          error_rows?: number;
+          errors_json?: Json;
+          imported_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          filename?: string;
+          total_rows?: number;
+          imported_rows?: number;
+          duplicate_rows?: number;
+          error_rows?: number;
+          errors_json?: Json;
+          imported_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "student_import_batches_imported_by_fkey";
+            columns: ["imported_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      academic_years: {
+        Row: {
+          id: string;
+          name: string;
+          start_date: string;
+          end_date: string;
+          is_current: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          start_date: string;
+          end_date: string;
+          is_current?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          start_date?: string;
+          end_date?: string;
+          is_current?: boolean;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      semesters: {
+        Row: {
+          id: string;
+          academic_year_id: string;
+          name: string;
+          semester_number: number;
+          start_date: string;
+          end_date: string;
+          is_current: boolean;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          academic_year_id: string;
+          name: string;
+          semester_number: number;
+          start_date: string;
+          end_date: string;
+          is_current?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          academic_year_id?: string;
+          name?: string;
+          semester_number?: number;
+          start_date?: string;
+          end_date?: string;
+          is_current?: boolean;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "semesters_academic_year_id_fkey";
+            columns: ["academic_year_id"];
+            isOneToOne: false;
+            referencedRelation: "academic_years";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      modules: {
+        Row: {
+          id: string;
+          code: string;
+          title: string;
+          credits: number;
+          semester_id: string | null;
+          department_id: string | null;
+          is_core: boolean;
+          description: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          title: string;
+          credits: number;
+          semester_id?: string | null;
+          department_id?: string | null;
+          is_core?: boolean;
+          description?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          code?: string;
+          title?: string;
+          credits?: number;
+          semester_id?: string | null;
+          department_id?: string | null;
+          is_core?: boolean;
+          description?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "modules_semester_id_fkey";
+            columns: ["semester_id"];
+            isOneToOne: false;
+            referencedRelation: "semesters";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "modules_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      enrolments: {
+        Row: {
+          id: string;
+          student_id: string;
+          module_id: string;
+          semester_id: string;
+          status: "enrolled" | "dropped" | "completed";
+          enrolled_at: string;
+        };
+        Insert: {
+          id?: string;
+          student_id: string;
+          module_id: string;
+          semester_id: string;
+          status?: "enrolled" | "dropped" | "completed";
+          enrolled_at?: string;
+        };
+        Update: {
+          id?: string;
+          student_id?: string;
+          module_id?: string;
+          semester_id?: string;
+          status?: "enrolled" | "dropped" | "completed";
+          enrolled_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "enrolments_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "enrolments_module_id_fkey";
+            columns: ["module_id"];
+            isOneToOne: false;
+            referencedRelation: "modules";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "enrolments_semester_id_fkey";
+            columns: ["semester_id"];
+            isOneToOne: false;
+            referencedRelation: "semesters";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      grading_scales: {
+        Row: {
+          id: string;
+          name: string;
+          is_default: boolean;
+          scale_rules: GradeRule[];
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          is_default?: boolean;
+          scale_rules: GradeRule[];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          is_default?: boolean;
+          scale_rules?: GradeRule[];
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      results: {
+        Row: {
+          id: string;
+          enrolment_id: string | null;
+          student_id: string;
+          module_id: string;
+          semester_id: string;
+          marks: number | null;
+          grade: string;
+          grade_point: number;
+          credits: number;
+          is_published: boolean;
+          published_at: string | null;
+          entered_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          enrolment_id?: string | null;
+          student_id: string;
+          module_id: string;
+          semester_id: string;
+          marks?: number | null;
+          grade: string;
+          grade_point: number;
+          credits: number;
+          is_published?: boolean;
+          published_at?: string | null;
+          entered_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          enrolment_id?: string | null;
+          student_id?: string;
+          module_id?: string;
+          semester_id?: string;
+          marks?: number | null;
+          grade?: string;
+          grade_point?: number;
+          credits?: number;
+          is_published?: boolean;
+          published_at?: string | null;
+          entered_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "results_enrolment_id_fkey";
+            columns: ["enrolment_id"];
+            isOneToOne: false;
+            referencedRelation: "enrolments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "results_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "results_module_id_fkey";
+            columns: ["module_id"];
+            isOneToOne: false;
+            referencedRelation: "modules";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "results_semester_id_fkey";
+            columns: ["semester_id"];
+            isOneToOne: false;
+            referencedRelation: "semesters";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "results_entered_by_fkey";
+            columns: ["entered_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      department_selection_cycles: {
+        Row: {
+          id: string;
+          title: string;
+          academic_year_id: string | null;
+          submission_deadline: string;
+          status: string;
+          notes: string;
+          approved_by: string | null;
+          approved_at: string | null;
+          published_at: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          academic_year_id?: string | null;
+          submission_deadline: string;
+          status?: string;
+          notes?: string;
+          approved_by?: string | null;
+          approved_at?: string | null;
+          published_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          academic_year_id?: string | null;
+          submission_deadline?: string;
+          status?: string;
+          notes?: string;
+          approved_by?: string | null;
+          approved_at?: string | null;
+          published_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      department_preferences: {
+        Row: {
+          id: string;
+          cycle_id: string;
+          student_id: string;
+          department_id: string;
+          preference_rank: number;
+          submitted_at: string;
+        };
+        Insert: {
+          id?: string;
+          cycle_id: string;
+          student_id: string;
+          department_id: string;
+          preference_rank: number;
+          submitted_at?: string;
+        };
+        Update: {
+          id?: string;
+          cycle_id?: string;
+          student_id?: string;
+          department_id?: string;
+          preference_rank?: number;
+          submitted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "department_preferences_cycle_id_fkey";
+            columns: ["cycle_id"];
+            isOneToOne: false;
+            referencedRelation: "department_selection_cycles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "department_preferences_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "department_preferences_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      department_allocations: {
+        Row: {
+          id: string;
+          cycle_id: string;
+          student_id: string;
+          department_id: string | null;
+          gpa_at_allocation: number;
+          preference_matched: number | null;
+          status: string;
+          allocated_at: string;
+        };
+        Insert: {
+          id?: string;
+          cycle_id: string;
+          student_id: string;
+          department_id?: string | null;
+          gpa_at_allocation?: number;
+          preference_matched?: number | null;
+          status?: string;
+          allocated_at?: string;
+        };
+        Update: {
+          id?: string;
+          cycle_id?: string;
+          student_id?: string;
+          department_id?: string | null;
+          gpa_at_allocation?: number;
+          preference_matched?: number | null;
+          status?: string;
+          allocated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "department_allocations_cycle_id_fkey";
+            columns: ["cycle_id"];
+            isOneToOne: false;
+            referencedRelation: "department_selection_cycles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "department_allocations_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "department_allocations_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      announcements: {
+        Row: {
+          id: string;
+          title: string;
+          content: string;
+          category: string;
+          priority: string;
+          is_pinned: boolean;
+          target_department_id: string | null;
+          published_at: string;
+          expires_at: string | null;
+          author_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          content: string;
+          category?: string;
+          priority?: string;
+          is_pinned?: boolean;
+          target_department_id?: string | null;
+          published_at?: string;
+          expires_at?: string | null;
+          author_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          content?: string;
+          category?: string;
+          priority?: string;
+          is_pinned?: boolean;
+          target_department_id?: string | null;
+          published_at?: string;
+          expires_at?: string | null;
+          author_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      surveys: {
+        Row: {
+          id: string;
+          title: string;
+          description: string;
+          is_anonymous: boolean;
+          status: string;
+          closes_at: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          description?: string;
+          is_anonymous?: boolean;
+          status?: string;
+          closes_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          description?: string;
+          is_anonymous?: boolean;
+          status?: string;
+          closes_at?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      survey_questions: {
+        Row: {
+          id: string;
+          survey_id: string;
+          question_text: string;
+          question_type: string;
+          options: string[];
+          is_required: boolean;
+          sort_order: number;
+        };
+        Insert: {
+          id?: string;
+          survey_id: string;
+          question_text: string;
+          question_type: string;
+          options?: string[];
+          is_required?: boolean;
+          sort_order?: number;
+        };
+        Update: {
+          id?: string;
+          survey_id?: string;
+          question_text?: string;
+          question_type?: string;
+          options?: string[];
+          is_required?: boolean;
+          sort_order?: number;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "survey_questions_survey_id_fkey";
+            columns: ["survey_id"];
+            isOneToOne: false;
+            referencedRelation: "surveys";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      survey_responses: {
+        Row: {
+          id: string;
+          survey_id: string;
+          question_id: string;
+          respondent_id: string | null;
+          answer: Json;
+          submitted_at: string;
+        };
+        Insert: {
+          id?: string;
+          survey_id: string;
+          question_id: string;
+          respondent_id?: string | null;
+          answer: Json;
+          submitted_at?: string;
+        };
+        Update: {
+          id?: string;
+          survey_id?: string;
+          question_id?: string;
+          respondent_id?: string | null;
+          answer?: Json;
+          submitted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "survey_responses_survey_id_fkey";
+            columns: ["survey_id"];
+            isOneToOne: false;
+            referencedRelation: "surveys";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "survey_responses_question_id_fkey";
+            columns: ["question_id"];
+            isOneToOne: false;
+            referencedRelation: "survey_questions";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      events: {
+        Row: {
+          id: string;
+          title: string;
+          description: string;
+          event_type: string;
+          location: string | null;
+          meeting_url: string | null;
+          start_time: string;
+          end_time: string;
+          capacity: number | null;
+          registration_required: boolean;
+          status: string;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          description?: string;
+          event_type?: string;
+          location?: string | null;
+          meeting_url?: string | null;
+          start_time: string;
+          end_time: string;
+          capacity?: number | null;
+          registration_required?: boolean;
+          status?: string;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          description?: string;
+          event_type?: string;
+          location?: string | null;
+          meeting_url?: string | null;
+          start_time?: string;
+          end_time?: string;
+          capacity?: number | null;
+          registration_required?: boolean;
+          status?: string;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      event_registrations: {
+        Row: {
+          id: string;
+          event_id: string;
+          student_id: string;
+          status: string;
+          registered_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id: string;
+          student_id: string;
+          status?: string;
+          registered_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string;
+          student_id?: string;
+          status?: string;
+          registered_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "event_registrations_event_id_fkey";
+            columns: ["event_id"];
+            isOneToOne: false;
+            referencedRelation: "events";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "event_registrations_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      attendance: {
+        Row: {
+          id: string;
+          event_id: string;
+          student_id: string;
+          status: string;
+          marked_by: string | null;
+          marked_at: string;
+        };
+        Insert: {
+          id?: string;
+          event_id: string;
+          student_id: string;
+          status?: string;
+          marked_by?: string | null;
+          marked_at?: string;
+        };
+        Update: {
+          id?: string;
+          event_id?: string;
+          student_id?: string;
+          status?: string;
+          marked_by?: string | null;
+          marked_at?: string;
+        };
+        Relationships: [];
+      };
+      tasks: {
+        Row: {
+          id: string;
+          title: string;
+          description: string;
+          module_id: string | null;
+          due_date: string | null;
+          priority: string;
+          max_score: number | null;
+          allow_submissions: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          description?: string;
+          module_id?: string | null;
+          due_date?: string | null;
+          priority?: string;
+          max_score?: number | null;
+          allow_submissions?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          description?: string;
+          module_id?: string | null;
+          due_date?: string | null;
+          priority?: string;
+          max_score?: number | null;
+          allow_submissions?: boolean;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "tasks_module_id_fkey";
+            columns: ["module_id"];
+            isOneToOne: false;
+            referencedRelation: "modules";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      task_submissions: {
+        Row: {
+          id: string;
+          task_id: string;
+          student_id: string;
+          submission_url: string | null;
+          notes: string;
+          status: string;
+          score: number | null;
+          feedback: string | null;
+          submitted_at: string;
+        };
+        Insert: {
+          id?: string;
+          task_id: string;
+          student_id: string;
+          submission_url?: string | null;
+          notes?: string;
+          status?: string;
+          score?: number | null;
+          feedback?: string | null;
+          submitted_at?: string;
+        };
+        Update: {
+          id?: string;
+          task_id?: string;
+          student_id?: string;
+          submission_url?: string | null;
+          notes?: string;
+          status?: string;
+          score?: number | null;
+          feedback?: string | null;
+          submitted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "task_submissions_task_id_fkey";
+            columns: ["task_id"];
+            isOneToOne: false;
+            referencedRelation: "tasks";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "task_submissions_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      documents: {
+        Row: {
+          id: string;
+          title: string;
+          description: string;
+          category: string;
+          file_path: string;
+          file_name: string;
+          file_size: number;
+          mime_type: string;
+          module_id: string | null;
+          department_id: string | null;
+          visibility: string;
+          uploaded_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          title: string;
+          description?: string;
+          category?: string;
+          file_path: string;
+          file_name: string;
+          file_size?: number;
+          mime_type?: string;
+          module_id?: string | null;
+          department_id?: string | null;
+          visibility?: string;
+          uploaded_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          title?: string;
+          description?: string;
+          category?: string;
+          file_path?: string;
+          file_name?: string;
+          file_size?: number;
+          mime_type?: string;
+          module_id?: string | null;
+          department_id?: string | null;
+          visibility?: string;
+          uploaded_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      notifications: {
+        Row: {
+          id: string;
+          recipient_id: string;
+          title: string;
+          body: string;
+          type: string;
+          link_url: string | null;
+          is_read: boolean;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          recipient_id: string;
+          title: string;
+          body: string;
+          type?: string;
+          link_url?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          recipient_id?: string;
+          title?: string;
+          body?: string;
+          type?: string;
+          link_url?: string | null;
+          is_read?: boolean;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Relationships: [];
+      };
+      student_requests: {
+        Row: {
+          id: string;
+          student_id: string;
+          request_type: string;
+          subject: string;
+          description: string;
+          status: string;
+          admin_notes: string | null;
+          handled_by: string | null;
+          handled_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          student_id: string;
+          request_type: string;
+          subject: string;
+          description: string;
+          status?: string;
+          admin_notes?: string | null;
+          handled_by?: string | null;
+          handled_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          student_id?: string;
+          request_type?: string;
+          subject?: string;
+          description?: string;
+          status?: string;
+          admin_notes?: string | null;
+          handled_by?: string | null;
+          handled_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "student_requests_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      system_settings: {
+        Row: {
+          key: string;
+          value: Json;
+          description: string;
+          updated_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          key: string;
+          value: Json;
+          description?: string;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          key?: string;
+          value?: Json;
+          description?: string;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      audit_logs: {
+        Row: {
+          id: string;
+          actor_id: string | null;
+          action: string;
+          entity_type: string;
+          entity_id: string | null;
+          old_values: Json | null;
+          new_values: Json | null;
+          ip_address: string | null;
+          user_agent: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          actor_id?: string | null;
+          action: string;
+          entity_type: string;
+          entity_id?: string | null;
+          old_values?: Json | null;
+          new_values?: Json | null;
+          ip_address?: string | null;
+          user_agent?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          actor_id?: string | null;
+          action?: string;
+          entity_type?: string;
+          entity_id?: string | null;
+          old_values?: Json | null;
+          new_values?: Json | null;
+          ip_address?: string | null;
+          user_agent?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "audit_logs_actor_id_fkey";
+            columns: ["actor_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+    };
+    Views: {
+      [_ in never]: never;
+    };
+    Functions: {
+      global_search: {
+        Args: {
+          search_query: string;
+          max_results?: number;
+        };
+        Returns: GlobalSearchResult[];
+      };
+      has_permission: {
+        Args: {
+          perm_key: string;
+        };
+        Returns: boolean;
+      };
+      is_admin_or_rep: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      current_student_id: {
+        Args: Record<PropertyKey, never>;
+        Returns: string | null;
+      };
+    };
+    Enums: {
+      [_ in never]: never;
+    };
+    CompositeTypes: {
+      [_ in never]: never;
+    };
+  };
+}

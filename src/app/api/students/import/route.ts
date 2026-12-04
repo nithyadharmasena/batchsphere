@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import { validateStudentImportRows } from "@/lib/import/csv-students";
 import { recordAuditLog } from "@/lib/audit";
+import type { VerificationStatus } from "@/types/database";
 
 export async function POST(request: Request) {
   const ctx = await getAuthContext();
@@ -34,16 +35,20 @@ export async function POST(request: Request) {
 
   let importedCount = 0;
   if (validation.validRows.length > 0) {
-    const insertPayload = validation.validRows.map((r) => ({
-      registration_number: r.registration_number,
-      index_number: r.index_number ?? null,
-      full_name: r.full_name,
-      email: r.email,
-      phone: r.phone ?? null,
-      department_id: r.department_code ? deptByCode.get(r.department_code) ?? null : null,
-      status: r.status,
-      verification_status: r.status === "active" ? "verified" : "pending",
-    }));
+    const insertPayload = validation.validRows.map((r) => {
+      const verificationStatus: VerificationStatus =
+        r.status === "active" ? "verified" : "pending";
+      return {
+        registration_number: r.registration_number,
+        index_number: r.index_number ?? null,
+        full_name: r.full_name,
+        email: r.email,
+        phone: r.phone ?? null,
+        department_id: r.department_code ? deptByCode.get(r.department_code) ?? null : null,
+        status: r.status,
+        verification_status: verificationStatus,
+      };
+    });
 
     const { error } = await supabase.from("students").insert(insertPayload);
     if (error) {
@@ -58,7 +63,15 @@ export async function POST(request: Request) {
     imported_rows: importedCount,
     duplicate_rows: validation.duplicates.length,
     error_rows: validation.errors.length,
-    errors_json: [...validation.errors, ...validation.duplicates],
+    errors_json: [
+      ...validation.errors.map((e) => ({ rowNumber: e.rowNumber, message: e.message })),
+      ...validation.duplicates.map((d) => ({
+        rowNumber: d.rowNumber,
+        registration_number: d.registration_number,
+        email: d.email,
+        reason: d.reason,
+      })),
+    ],
     imported_by: ctx.userId,
   });
 
