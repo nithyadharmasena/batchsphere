@@ -22,9 +22,9 @@ export async function GET(request: Request) {
           if (bootstrap.status === "bootstrapped" && next === "/portal") {
             return NextResponse.redirect(`${origin}/admin`);
           }
-          if (bootstrap.status === "error") {
+          if (bootstrap.status === "profile_mismatch" || bootstrap.status === "error") {
             console.error(
-              "[auth/callback] Initial Super Admin bootstrap returned error:",
+              `[auth/callback] Initial Super Admin bootstrap failed (${bootstrap.status}):`,
               bootstrap.message
             );
           }

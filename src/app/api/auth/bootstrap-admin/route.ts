@@ -61,6 +61,11 @@ export async function POST() {
           },
           { status: 403 }
         );
+      case "profile_mismatch":
+        return NextResponse.json(
+          { ok: false, error: result.message },
+          { status: 409 }
+        );
       case "error":
         return NextResponse.json(
           { ok: false, error: result.message },

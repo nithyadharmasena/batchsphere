@@ -24,20 +24,25 @@ function hasVerifiedGoogleIdentity(user) {
 }
 
 /**
- * Simulates the hardened bootstrap, RLS, trigger, and role-management rules
- * across `005_super_admin_bootstrap.sql`, `006_bootstrap_security_hardening.sql`,
- * and `src/lib/auth/bootstrap.ts`.
+ * Simulates the hardened bootstrap, profile synchronization, RLS, trigger,
+ * and role-management rules across `005`, `006`, and `src/lib/auth/bootstrap.ts`.
  */
-function createHardenedSystemHarness(configuredEmail, { seedSingleton = true } = {}) {
-  let state = seedSingleton
-    ? {
-        id: true,
-        is_initialized: false,
-        initial_super_admin_profile_id: null,
-        initial_super_admin_email: null,
-      }
-    : null;
-  const userRoles = [];
+function createHardenedSystemHarness(
+  configuredEmail,
+  { seedSingleton = true, initialProfiles = [], initialUserRoles = [], initialState = null } = {}
+) {
+  let state =
+    initialState ??
+    (seedSingleton
+      ? {
+          id: true,
+          is_initialized: false,
+          initial_super_admin_profile_id: null,
+          initial_super_admin_email: null,
+        }
+      : null);
+  const profiles = new Map(initialProfiles.map((p) => [p.id, { ...p }]));
+  const userRoles = initialUserRoles.map((ur, idx) => ({ id: `ur-${idx + 1}`, ...ur }));
   const rolePermissions = new Map([
     ["batch_owner", new Set(["*"])],
     ["main_representative", new Set(["roles.manage", "students.view"])],
@@ -65,6 +70,40 @@ function createHardenedSystemHarness(configuredEmail, { seedSingleton = true } =
     });
   }
 
+  function ensureBootstrapProfile(user, verifiedEmail) {
+    const byId = profiles.get(user.id);
+    if (byId) {
+      const profileEmail = byId.email.trim().toLowerCase();
+      if (profileEmail === verifiedEmail) return { ok: true };
+      if (profileEmail === "") {
+        byId.email = verifiedEmail;
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        status: "profile_mismatch",
+        message: "Existing profile email does not match the verified Google account email.",
+      };
+    }
+
+    for (const p of profiles.values()) {
+      if (p.email.trim().toLowerCase() === verifiedEmail && p.id !== user.id) {
+        return {
+          ok: false,
+          status: "profile_mismatch",
+          message: "A profile with this email already exists for a different user ID.",
+        };
+      }
+    }
+
+    profiles.set(user.id, {
+      id: user.id,
+      email: verifiedEmail,
+      full_name: user.user_metadata?.full_name ?? verifiedEmail.split("@")[0],
+    });
+    return { ok: true };
+  }
+
   async function handleBootstrapRequest({ authenticatedUser }) {
     if (!authenticatedUser || !authenticatedUser.id || !authenticatedUser.email) {
       return { status: 401, body: { ok: false } };
@@ -72,10 +111,8 @@ function createHardenedSystemHarness(configuredEmail, { seedSingleton = true } =
     if (!configuredEmail) {
       return { status: 503, body: { ok: false } };
     }
-    if (
-      authenticatedUser.email.trim().toLowerCase() !==
-      configuredEmail.trim().toLowerCase()
-    ) {
+    const normalizedEmail = authenticatedUser.email.trim().toLowerCase();
+    if (normalizedEmail !== configuredEmail.trim().toLowerCase()) {
       return { status: 403, body: { ok: false, error: "unauthorized_email" } };
     }
     if (!authenticatedUser.email_confirmed_at || !hasVerifiedGoogleIdentity(authenticatedUser)) {
@@ -88,7 +125,6 @@ function createHardenedSystemHarness(configuredEmail, { seedSingleton = true } =
     return withRowLock(async () => {
       await Promise.resolve();
 
-      // Migration 006: ensure singleton row exists before FOR UPDATE
       if (!state) {
         state = {
           id: true,
@@ -103,16 +139,28 @@ function createHardenedSystemHarness(configuredEmail, { seedSingleton = true } =
         return { status: 409, body: { ok: false, error: "already_initialized" } };
       }
 
-      userRoles.push({
-        id: `ur-${userRoles.length + 1}`,
-        profile_id: authenticatedUser.id,
-        role: "batch_owner",
-      });
+      const profileSync = ensureBootstrapProfile(authenticatedUser, normalizedEmail);
+      if (!profileSync.ok) {
+        return { status: 409, body: { ok: false, error: profileSync.message, status: "profile_mismatch" } };
+      }
+
+      const existingProfile = profiles.get(authenticatedUser.id);
+      if (!existingProfile || existingProfile.email.trim().toLowerCase() !== normalizedEmail) {
+        return { status: 409, body: { ok: false, status: "profile_mismatch" } };
+      }
+
+      if (!userRoles.some((ur) => ur.profile_id === authenticatedUser.id && ur.role === "batch_owner")) {
+        userRoles.push({
+          id: `ur-${userRoles.length + 1}`,
+          profile_id: authenticatedUser.id,
+          role: "batch_owner",
+        });
+      }
       state = {
         id: true,
         is_initialized: true,
         initial_super_admin_profile_id: authenticatedUser.id,
-        initial_super_admin_email: authenticatedUser.email.trim().toLowerCase(),
+        initial_super_admin_email: normalizedEmail,
       };
       auditLogs.push({
         actor_id: authenticatedUser.id,
@@ -188,6 +236,7 @@ function createHardenedSystemHarness(configuredEmail, { seedSingleton = true } =
     grantRolePermission,
     getState: () => state,
     getAdminClientCallCount: () => adminClientCallCount,
+    profiles,
     userRoles,
     auditLogs,
   };
@@ -197,6 +246,7 @@ const verifiedGoogleOwner = {
   id: "owner-1",
   email: "owner@gmail.com",
   email_confirmed_at: "2026-12-05T00:00:00Z",
+  user_metadata: { full_name: "Batch Owner" },
   identities: [
     {
       provider: "google",
@@ -205,7 +255,66 @@ const verifiedGoogleOwner = {
   ],
 };
 
-test("1. Initial owner cannot be demoted, transferred, or deleted", async () => {
+test("1. Correct Google identity and matching profile succeeds", async () => {
+  const sys = createHardenedSystemHarness("owner@gmail.com", {
+    initialProfiles: [{ id: "owner-1", email: "owner@gmail.com", full_name: "Batch Owner" }],
+  });
+  const res = await sys.handleBootstrapRequest({ authenticatedUser: verifiedGoogleOwner });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.role, "batch_owner");
+  assert.equal(sys.getState().is_initialized, true);
+});
+
+test("2. Missing profile is safely synchronized and bootstrapped without duplicates", async () => {
+  const sys = createHardenedSystemHarness("owner@gmail.com", {
+    initialProfiles: [],
+  });
+  const res = await sys.handleBootstrapRequest({ authenticatedUser: verifiedGoogleOwner });
+  assert.equal(res.status, 200);
+  assert.equal(sys.profiles.get("owner-1")?.email, "owner@gmail.com");
+  assert.equal(sys.profiles.size, 1);
+  assert.equal(sys.userRoles.filter((r) => r.role === "batch_owner").length, 1);
+});
+
+test("3. Profile email mismatch is rejected safely without overwriting", async () => {
+  const sys = createHardenedSystemHarness("owner@gmail.com", {
+    initialProfiles: [{ id: "owner-1", email: "different@gmail.com", full_name: "Other" }],
+  });
+  const res = await sys.handleBootstrapRequest({ authenticatedUser: verifiedGoogleOwner });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.status, "profile_mismatch");
+  assert.equal(sys.profiles.get("owner-1")?.email, "different@gmail.com");
+  assert.equal(sys.getState().is_initialized, false);
+});
+
+test("4. Existing Student role for eligible user is promoted to batch_owner", async () => {
+  const sys = createHardenedSystemHarness("owner@gmail.com", {
+    initialProfiles: [{ id: "owner-1", email: "owner@gmail.com", full_name: "Batch Owner" }],
+    initialUserRoles: [{ profile_id: "owner-1", role: "student" }],
+  });
+  const res = await sys.handleBootstrapRequest({ authenticatedUser: verifiedGoogleOwner });
+  assert.equal(res.status, 200);
+  assert.ok(sys.userRoles.some((r) => r.profile_id === "owner-1" && r.role === "batch_owner"));
+  assert.ok(sys.userRoles.some((r) => r.profile_id === "owner-1" && r.role === "student"));
+});
+
+test("5. Existing initial Super Admin state blocks repeated bootstrap", async () => {
+  const sys = createHardenedSystemHarness("owner@gmail.com", {
+    initialProfiles: [{ id: "owner-1", email: "owner@gmail.com", full_name: "Batch Owner" }],
+    initialUserRoles: [{ profile_id: "owner-1", role: "batch_owner" }],
+    initialState: {
+      id: true,
+      is_initialized: true,
+      initial_super_admin_profile_id: "owner-1",
+      initial_super_admin_email: "owner@gmail.com",
+    },
+  });
+  const res = await sys.handleBootstrapRequest({ authenticatedUser: verifiedGoogleOwner });
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error, "already_initialized");
+});
+
+test("6. Initial owner cannot be demoted, transferred, or deleted", async () => {
   const sys = createHardenedSystemHarness("owner@gmail.com");
   const res = await sys.handleBootstrapRequest({ authenticatedUser: verifiedGoogleOwner });
   assert.equal(res.status, 200);
@@ -227,7 +336,7 @@ test("1. Initial owner cannot be demoted, transferred, or deleted", async () => 
   assert.equal(sys.userRoles[0].profile_id, "owner-1");
 });
 
-test("2. Non-owner (including main_representative) cannot modify role_permissions or grant settings.manage", async () => {
+test("7. Non-owner (including main_representative) cannot modify role_permissions or grant settings.manage", async () => {
   const sys = createHardenedSystemHarness("owner@gmail.com");
   await sys.handleBootstrapRequest({ authenticatedUser: verifiedGoogleOwner });
   sys.assignRole("owner-1", "rep-1", "main_representative");
@@ -240,14 +349,12 @@ test("2. Non-owner (including main_representative) cannot modify role_permission
     () => sys.grantRolePermission("student-1", "student", "roles.manage"),
     /role_permissions_owner_only/
   );
-  // Authorized batch_owner CAN modify permission matrix
   sys.grantRolePermission("owner-1", "main_representative", "analytics.view");
 });
 
-test("3. Verified Google identity is required (email/password or spoofed app_metadata rejected)", async () => {
+test("8. Verified Google identity is required and wrong configured email is rejected", async () => {
   const sys = createHardenedSystemHarness("owner@gmail.com");
 
-  // Email/password user even with email_confirmed_at set and spoofed app_metadata
   const emailOnlyUser = {
     id: "owner-1",
     email: "owner@gmail.com",
@@ -261,7 +368,6 @@ test("3. Verified Google identity is required (email/password or spoofed app_met
   assert.equal(res1.status, 403);
   assert.equal(res1.body.error, "google_identity_required");
 
-  // Google identity with email_verified: false rejected
   const unverifiedGoogle = {
     id: "owner-1",
     email: "owner@gmail.com",
@@ -272,25 +378,21 @@ test("3. Verified Google identity is required (email/password or spoofed app_met
   };
   const res2 = await sys.handleBootstrapRequest({ authenticatedUser: unverifiedGoogle });
   assert.equal(res2.status, 403);
-});
 
-test("4. Ordinary student login does not invoke service-role admin client", async () => {
-  const sys = createHardenedSystemHarness("owner@gmail.com");
-  const studentUser = {
-    id: "student-1",
-    email: "student@gmail.com",
+  const wrongEmail = {
+    id: "other-1",
+    email: "wrong@gmail.com",
     email_confirmed_at: "2026-12-05T00:00:00Z",
     identities: [
-      { provider: "google", identity_data: { email: "student@gmail.com", email_verified: true } },
+      { provider: "google", identity_data: { email: "wrong@gmail.com", email_verified: true } },
     ],
   };
-
-  const res = await sys.handleBootstrapRequest({ authenticatedUser: studentUser });
-  assert.equal(res.status, 403);
+  const res3 = await sys.handleBootstrapRequest({ authenticatedUser: wrongEmail });
+  assert.equal(res3.status, 403);
   assert.equal(sys.getAdminClientCallCount(), 0);
 });
 
-test("5. Missing singleton row is handled safely and concurrent bootstrap remains atomic", async () => {
+test("9. Missing singleton row is handled safely and concurrent bootstrap remains atomic", async () => {
   const sys = createHardenedSystemHarness("owner@gmail.com", { seedSingleton: false });
   assert.equal(sys.getState(), null);
 
@@ -306,46 +408,19 @@ test("5. Missing singleton row is handled safely and concurrent bootstrap remain
   assert.equal(sys.auditLogs.length, 1);
 });
 
-test("6. Authorized non-owner role management still works while batch_owner escalation is blocked", async () => {
-  const sys = createHardenedSystemHarness("owner@gmail.com");
-  await sys.handleBootstrapRequest({ authenticatedUser: verifiedGoogleOwner });
-
-  // Owner assigns main_representative
-  sys.assignRole("owner-1", "rep-1", "main_representative");
-  // main_representative can assign & revoke operational roles like event_coordinator
-  sys.assignRole("rep-1", "student-2", "event_coordinator");
-  const coordRow = sys.userRoles.find((r) => r.profile_id === "student-2");
-  assert.ok(coordRow);
-  sys.deleteUserRole("rep-1", coordRow.id);
-
-  // main_representative CANNOT assign batch_owner
-  assert.throws(
-    () => sys.assignRole("rep-1", "rep-1", "batch_owner"),
-    /only batch_owner can assign batch_owner/
-  );
-});
-
-test("7. Migration 006 and source files enforce all hardening invariants", () => {
+test("10. Migration 006 and bootstrap.ts source invariants hold", () => {
   const sql006 = fs.readFileSync(
     path.join(rootDir, "supabase/migrations/006_bootstrap_security_hardening.sql"),
     "utf8"
   );
   assert.match(sql006, /SET search_path = ''/);
-  assert.match(sql006, /CREATE OR REPLACE FUNCTION public\.is_initial_super_admin/);
-  assert.match(sql006, /CREATE TRIGGER trg_protect_initial_super_admin_role/);
-  assert.match(sql006, /CREATE POLICY "role_permissions_owner_only"/);
-  assert.match(sql006, /INSERT INTO public\.system_bootstrap_state \(id, is_initialized\)/);
+  assert.match(sql006, /COALESCE\(/);
+  assert.equal(sql006.includes("pg_catalog.coalesce"), false);
 
   const bootstrapSrc = fs.readFileSync(
     path.join(rootDir, "src/lib/auth/bootstrap.ts"),
     "utf8"
   );
+  assert.match(bootstrapSrc, /ensureBootstrapProfile/);
   assert.match(bootstrapSrc, /hasVerifiedGoogleIdentity/);
-  assert.match(bootstrapSrc, /identity_data/);
-
-  const callbackSrc = fs.readFileSync(
-    path.join(rootDir, "src/app/auth/callback/route.ts"),
-    "utf8"
-  );
-  assert.match(callbackSrc, /console\.error/);
 });

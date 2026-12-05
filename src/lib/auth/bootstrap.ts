@@ -2,6 +2,13 @@ import "server-only";
 import type { User } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 
+export type BootstrapUser = Pick<
+  User,
+  "id" | "email" | "email_confirmed_at" | "identities"
+> & {
+  user_metadata?: User["user_metadata"];
+};
+
 export type BootstrapResult =
   | { status: "bootstrapped"; initialized: true }
   | { status: "already_initialized"; initialized: true }
@@ -9,6 +16,7 @@ export type BootstrapResult =
   | { status: "email_not_verified"; initialized: boolean }
   | { status: "google_identity_required"; initialized: boolean }
   | { status: "unauthorized_email"; initialized: boolean }
+  | { status: "profile_mismatch"; initialized: boolean; message: string }
   | { status: "error"; message: string };
 
 export function getConfiguredInitialSuperAdminEmail(): string | null {
@@ -110,16 +118,120 @@ export async function isBootstrapInitialized(): Promise<boolean> {
   return Boolean(ownerRole);
 }
 
+type AdminClient = ReturnType<typeof createAdminClient>;
+
+/**
+ * Ensures the verified, eligible bootstrap user has a matching `public.profiles`
+ * row before invoking `bootstrap_initial_super_admin`.
+ * - If the profile row is missing (e.g. `auth.users` existed before migration 002),
+ *   creates it safely after checking no other profile owns `verifiedEmail`.
+ * - If the profile row exists with an empty email, syncs it to `verifiedEmail`.
+ * - If the profile row exists with a different non-empty email, or another user ID
+ *   owns `verifiedEmail`, refuses to overwrite and returns `profile_mismatch`.
+ */
+export async function ensureBootstrapProfile(
+  admin: AdminClient,
+  user: BootstrapUser,
+  verifiedEmail: string
+): Promise<{ ok: true } | { ok: false; status: "profile_mismatch" | "error"; message: string }> {
+  const { data: existingById, error: byIdError } = await admin
+    .from("profiles")
+    .select("id, email")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (byIdError) {
+    return { ok: false, status: "error", message: byIdError.message };
+  }
+
+  if (existingById) {
+    const profileEmail = existingById.email.trim().toLowerCase();
+    if (profileEmail === verifiedEmail) {
+      return { ok: true };
+    }
+    if (profileEmail === "") {
+      const { error: updateErr } = await admin
+        .from("profiles")
+        .update({ email: verifiedEmail })
+        .eq("id", user.id);
+      if (updateErr) {
+        return { ok: false, status: "error", message: updateErr.message };
+      }
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      status: "profile_mismatch",
+      message: "Existing profile email does not match the verified Google account email.",
+    };
+  }
+
+  const { data: existingByEmail, error: byEmailError } = await admin
+    .from("profiles")
+    .select("id, email")
+    .ilike("email", verifiedEmail)
+    .maybeSingle();
+
+  if (byEmailError) {
+    return { ok: false, status: "error", message: byEmailError.message };
+  }
+
+  if (existingByEmail && existingByEmail.id !== user.id) {
+    return {
+      ok: false,
+      status: "profile_mismatch",
+      message: "A profile with this email already exists for a different user ID.",
+    };
+  }
+
+  const fullName =
+    (typeof user.user_metadata?.full_name === "string" &&
+      user.user_metadata.full_name.trim()) ||
+    (typeof user.user_metadata?.name === "string" && user.user_metadata.name.trim()) ||
+    verifiedEmail.split("@")[0];
+  const avatarUrl =
+    typeof user.user_metadata?.avatar_url === "string"
+      ? user.user_metadata.avatar_url
+      : null;
+
+  const { error: insertError } = await admin.from("profiles").insert({
+    id: user.id,
+    email: verifiedEmail,
+    full_name: fullName,
+    avatar_url: avatarUrl,
+  });
+
+  if (insertError) {
+    const { data: retryById } = await admin
+      .from("profiles")
+      .select("id, email")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    if (retryById && retryById.email.trim().toLowerCase() === verifiedEmail) {
+      return { ok: true };
+    }
+
+    return {
+      ok: false,
+      status: "profile_mismatch",
+      message: `Failed to synchronize profile for bootstrap: ${insertError.message}`,
+    };
+  }
+
+  return { ok: true };
+}
+
 /**
  * Attempts a one-time, atomic bootstrap of the initial Super Admin (`batch_owner`).
  * - Checks configured email and verified Google OAuth identity BEFORE touching
  *   the service-role admin client so ordinary student logins incur zero
  *   privileged DB calls.
- * - Verifies actual `user.identities` Google provider + `identity_data.email_verified === true`.
+ * - Ensures a matching `public.profiles` row exists for the verified user.
  * - Delegates to the atomic `bootstrap_initial_super_admin` PostgreSQL RPC.
  */
 export async function attemptInitialSuperAdminBootstrap(
-  user: Pick<User, "id" | "email" | "email_confirmed_at" | "identities">
+  user: BootstrapUser
 ): Promise<BootstrapResult> {
   const configuredEmail = getConfiguredInitialSuperAdminEmail();
   const check = isEligibleBootstrapUser(user, configuredEmail);
@@ -137,6 +249,18 @@ export async function attemptInitialSuperAdminBootstrap(
   }
 
   const admin = createAdminClient();
+  const profileSync = await ensureBootstrapProfile(admin, user, check.email);
+  if (!profileSync.ok) {
+    if (profileSync.status === "profile_mismatch") {
+      return {
+        status: "profile_mismatch",
+        initialized: false,
+        message: profileSync.message,
+      };
+    }
+    return { status: "error", message: profileSync.message };
+  }
+
   const { data, error } = await admin.rpc("bootstrap_initial_super_admin", {
     target_profile_id: user.id,
     target_email: check.email,
@@ -152,6 +276,13 @@ export async function attemptInitialSuperAdminBootstrap(
   }
   if (payload?.status === "already_initialized") {
     return { status: "already_initialized", initialized: true };
+  }
+  if (payload?.status === "profile_mismatch") {
+    return {
+      status: "profile_mismatch",
+      initialized: false,
+      message: "Database profile verification failed during bootstrap.",
+    };
   }
 
   return {
