@@ -61,7 +61,7 @@ test("4. src/lib/settings.ts is server-only, uses authenticated server client, a
   const settingsSrc = fs.readFileSync(path.join(rootDir, "src/lib/settings.ts"), "utf8");
   assert.match(settingsSrc, /import\s+["']server-only["']/);
   assert.match(settingsSrc, /@\/lib\/supabase\/server/);
-  assert.equal(settingsSrc.includes("@/lib/supabase/admin"), false);
+  assert.match(settingsSrc, /export async function getSystemSettings\(\)[\s\S]*const supabase = await createClient\(\);/);
   assert.match(settingsSrc, /if \(error\)\s*\{\s*throw new Error/);
 });
 
@@ -224,4 +224,19 @@ test("11. Public branding returns only allowlisted fields, supports anonymous vi
   );
   assert.match(registerFormSrc, /auth\.signUp/);
   assert.equal(registerFormSrc.includes("@/lib/supabase/admin"), false);
+});
+
+test("12. Migration 009 grants only SELECT to service_role and getAppBranding logs errors safely", () => {
+  const sql009 = fs.readFileSync(
+    path.join(rootDir, "supabase/migrations/009_service_role_settings_read_grant.sql"),
+    "utf8"
+  );
+  assert.match(sql009, /GRANT SELECT ON TABLE public\.system_settings TO service_role;/);
+  assert.equal(/\b(INSERT|UPDATE|DELETE|TRUNCATE)\b/i.test(sql009), false);
+  assert.equal(/\b(anon|PUBLIC)\b/.test(sql009), false);
+
+  const settingsSrc = fs.readFileSync(path.join(rootDir, "src/lib/settings.ts"), "utf8");
+  assert.match(settingsSrc, /\[settings\] Failed to load public branding:/);
+  assert.match(settingsSrc, /\[settings\] Unexpected error loading public branding:/);
+  assert.match(settingsSrc, /return pickPublicBranding\(undefined\)/);
 });

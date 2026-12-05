@@ -234,12 +234,21 @@ export const getAppBranding = cache(async (): Promise<AppBranding> => {
       .eq("key", "batch_info")
       .maybeSingle();
 
-    if (error || !data?.value) {
+    if (error) {
+      console.error("[settings] Failed to load public branding:", error.message);
+      return pickPublicBranding(undefined);
+    }
+
+    if (!data?.value) {
       return pickPublicBranding(undefined);
     }
 
     return pickPublicBranding(data.value);
-  } catch {
+  } catch (err) {
+    console.error(
+      "[settings] Unexpected error loading public branding:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
     return pickPublicBranding(undefined);
   }
 });
