@@ -1,0 +1,1029 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+import {
+  AlertTriangle,
+  Building2,
+  GraduationCap,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Shield,
+  SlidersHorizontal,
+} from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  batchInfoSettingsSchema,
+  gpaPolicySettingsSchema,
+  portalPolicySettingsSchema,
+  privacyPolicySettingsSchema,
+  registrationPolicySettingsSchema,
+  systemPreferencesSettingsSchema,
+} from "@/lib/validations/schemas";
+import type { SystemSettingKey, SystemSettingsMap } from "@/types/database";
+
+type TabId = "general" | "portal" | "academic" | "privacy" | "preferences";
+
+const TABS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+  { id: "general", label: "General & Batch", icon: Building2 },
+  { id: "portal", label: "Student Portal", icon: Shield },
+  { id: "academic", label: "Academic", icon: GraduationCap },
+  { id: "privacy", label: "Privacy & Access", icon: Lock },
+  { id: "preferences", label: "Preferences", icon: SlidersHorizontal },
+];
+
+const COMMON_TIMEZONES = [
+  "Asia/Colombo",
+  "UTC",
+  "Asia/Kolkata",
+  "Asia/Singapore",
+  "Europe/London",
+  "America/New_York",
+  "Australia/Sydney",
+];
+
+function deepEqual(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function buildPartialPatch<K extends SystemSettingKey>(
+  key: K,
+  saved: SystemSettingsMap[K],
+  draft: SystemSettingsMap[K]
+): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = {};
+  const savedObj = saved as unknown as Record<string, unknown>;
+  const draftObj = draft as unknown as Record<string, unknown>;
+
+  for (const field of Object.keys(draftObj)) {
+    if (key === "system_preferences" && field === "default_notification_channels") {
+      const sCh = (savedObj[field] as Record<string, unknown> | undefined) ?? {};
+      const dCh = (draftObj[field] as Record<string, unknown> | undefined) ?? {};
+      const chPatch: Record<string, unknown> = {};
+      for (const chKey of Object.keys(dCh)) {
+        if (!deepEqual(sCh[chKey], dCh[chKey])) {
+          chPatch[chKey] = dCh[chKey];
+        }
+      }
+      if (Object.keys(chPatch).length > 0) {
+        patch[field] = chPatch;
+      }
+      continue;
+    }
+
+    if (!deepEqual(savedObj[field], draftObj[field])) {
+      patch[field] = draftObj[field];
+    }
+  }
+
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+function ToggleRow({
+  id,
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex cursor-pointer items-start justify-between gap-4 rounded-md border p-3 transition-colors hover:bg-muted/30"
+    >
+      <div className="space-y-0.5">
+        <span className="block text-sm font-medium">{label}</span>
+        <span className="block text-xs text-muted-foreground">{description}</span>
+      </div>
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="mt-1 h-4 w-4 rounded border-input accent-primary"
+      />
+    </label>
+  );
+}
+
+export function SettingsManager() {
+  const [activeTab, setActiveTab] = React.useState<TabId>("general");
+  const [savedSettings, setSavedSettings] = React.useState<SystemSettingsMap | null>(null);
+  const [draftSettings, setDraftSettings] = React.useState<SystemSettingsMap | null>(null);
+  const [domainsInput, setDomainsInput] = React.useState("");
+  const [loading, setLoading] = React.useState(true);
+  const [saving, setSaving] = React.useState(false);
+  const [loadError, setLoadError] = React.useState<string | null>(null);
+  const [conflictError, setConflictError] = React.useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
+
+  const loadSettings = React.useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    setConflictError(null);
+    setFieldErrors({});
+    try {
+      const res = await fetch("/api/admin/settings", { cache: "no-store" });
+      const body = (await res.json()) as { settings?: SystemSettingsMap; error?: string };
+      if (!res.ok || !body.settings) {
+        throw new Error(body.error ?? "Failed to load system settings.");
+      }
+      setSavedSettings(body.settings);
+      setDraftSettings(structuredClone(body.settings));
+      setDomainsInput(body.settings.registration_policy.allowed_email_domains.join(", "));
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Failed to load system settings.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const changedCategories = React.useMemo(() => {
+    if (!savedSettings || !draftSettings) return [];
+    const keys: SystemSettingKey[] = [
+      "batch_info",
+      "registration_policy",
+      "portal_policy",
+      "gpa_policy",
+      "privacy_policy",
+      "system_preferences",
+    ];
+    const diffs: Array<{ key: SystemSettingKey; value: Record<string, unknown> }> = [];
+    for (const key of keys) {
+      const patch = buildPartialPatch(key, savedSettings[key], draftSettings[key]);
+      if (patch) {
+        diffs.push({ key, value: patch });
+      }
+    }
+    return diffs;
+  }, [savedSettings, draftSettings]);
+
+  const isDirty = changedCategories.length > 0;
+
+  React.useEffect(() => {
+    if (!isDirty) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [isDirty]);
+
+  const discardChanges = () => {
+    if (!savedSettings) return;
+    setDraftSettings(structuredClone(savedSettings));
+    setDomainsInput(savedSettings.registration_policy.allowed_email_domains.join(", "));
+    setFieldErrors({});
+    setConflictError(null);
+    toast.info("Unsaved changes discarded.");
+  };
+
+  const validateDraft = (draft: SystemSettingsMap): Record<string, string> => {
+    const errors: Record<string, string> = {};
+    const checks: Array<[SystemSettingKey, { success: boolean; error?: { flatten: () => { fieldErrors: Record<string, string[] | undefined> } } }]> = [
+      ["batch_info", batchInfoSettingsSchema.safeParse(draft.batch_info)],
+      ["registration_policy", registrationPolicySettingsSchema.safeParse(draft.registration_policy)],
+      ["portal_policy", portalPolicySettingsSchema.safeParse(draft.portal_policy)],
+      ["gpa_policy", gpaPolicySettingsSchema.safeParse(draft.gpa_policy)],
+      ["privacy_policy", privacyPolicySettingsSchema.safeParse(draft.privacy_policy)],
+      ["system_preferences", systemPreferencesSettingsSchema.safeParse(draft.system_preferences)],
+    ];
+
+    for (const [key, result] of checks) {
+      if (!result.success && result.error) {
+        const flat = result.error.flatten().fieldErrors;
+        for (const [field, msgs] of Object.entries(flat)) {
+          if (msgs && msgs.length > 0) {
+            errors[`${key}.${field}`] = msgs[0];
+          }
+        }
+      }
+    }
+    return errors;
+  };
+
+  const saveChanges = async () => {
+    if (!savedSettings || !draftSettings || !isDirty) return;
+    setConflictError(null);
+
+    const validationErrors = validateDraft(draftSettings);
+    if (Object.keys(validationErrors).length > 0) {
+      setFieldErrors(validationErrors);
+      toast.error("Please fix the highlighted validation errors before saving.");
+      return;
+    }
+
+    setFieldErrors({});
+    setSaving(true);
+    let updatedSaved = structuredClone(savedSettings);
+
+    try {
+      for (const diff of changedCategories) {
+        const res = await fetch("/api/admin/settings", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(diff),
+        });
+        const body = (await res.json()) as {
+          ok?: boolean;
+          setting?: { key: SystemSettingKey; value: SystemSettingsMap[SystemSettingKey] };
+          error?: string;
+          details?: { fieldErrors?: Record<string, string[] | undefined> };
+        };
+
+        if (res.status === 409) {
+          setSavedSettings(updatedSaved);
+          setConflictError(
+            "Settings were updated by another administrator while you were editing. Reload the latest values before retrying so no changes are overwritten."
+          );
+          toast.error("Settings changed elsewhere. Reload required.");
+          return;
+        }
+
+        if (!res.ok) {
+          if (body.details?.fieldErrors) {
+            const serverFieldErrors: Record<string, string> = {};
+            for (const [field, msgs] of Object.entries(body.details.fieldErrors)) {
+              if (msgs && msgs.length > 0) {
+                serverFieldErrors[`${diff.key}.${field}`] = msgs[0];
+              }
+            }
+            setFieldErrors(serverFieldErrors);
+          }
+          throw new Error(body.error ?? `Failed to update ${diff.key}.`);
+        }
+
+        if (body.setting) {
+          updatedSaved = {
+            ...updatedSaved,
+            [body.setting.key]: body.setting.value,
+          };
+        }
+      }
+
+      setSavedSettings(updatedSaved);
+      setDraftSettings(structuredClone(updatedSaved));
+      setDomainsInput(updatedSaved.registration_policy.allowed_email_domains.join(", "));
+      toast.success("System settings saved.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save settings.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-10 w-full max-w-2xl" />
+        <Skeleton className="h-72 w-full" />
+      </div>
+    );
+  }
+
+  if (loadError || !draftSettings) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Unable to Load Settings</CardTitle>
+          <CardDescription>{loadError ?? "An unexpected error occurred."}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <Button type="button" variant="outline" onClick={() => void loadSettings()}>
+            <RefreshCw className="h-4 w-4" /> Retry
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  const err = (path: string) =>
+    fieldErrors[path] ? (
+      <p className="text-xs text-destructive">{fieldErrors[path]}</p>
+    ) : null;
+
+  return (
+    <div className="space-y-6">
+      {conflictError && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-md border border-destructive/40 bg-destructive/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-2.5 text-sm">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+            <div>
+              <p className="font-medium text-destructive">Concurrent Update Detected</p>
+              <p className="text-xs text-muted-foreground">{conflictError}</p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void loadSettings()}
+            className="shrink-0"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Reload Latest Settings
+          </Button>
+        </div>
+      )}
+
+      <div
+        role="tablist"
+        aria-label="System settings categories"
+        className="flex flex-wrap gap-1.5 border-b pb-3"
+      >
+        {TABS.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+                active
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === "general" && (
+        <Card role="tabpanel">
+          <CardHeader>
+            <CardTitle className="text-base">General &amp; Batch Identity</CardTitle>
+            <CardDescription>
+              Configure application branding, batch identity, and default appearance.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label htmlFor="app_name" className="text-xs font-medium">
+                Application Name
+              </label>
+              <Input
+                id="app_name"
+                value={draftSettings.batch_info.app_name ?? "BatchSphere"}
+                onChange={(e) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    batch_info: { ...draftSettings.batch_info, app_name: e.target.value },
+                  })
+                }
+              />
+              {err("batch_info.app_name")}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="batch_name" className="text-xs font-medium">
+                Batch Name
+              </label>
+              <Input
+                id="batch_name"
+                value={draftSettings.batch_info.batch_name}
+                onChange={(e) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    batch_info: { ...draftSettings.batch_info, batch_name: e.target.value },
+                  })
+                }
+              />
+              {err("batch_info.batch_name")}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="university_name" className="text-xs font-medium">
+                University Name
+              </label>
+              <Input
+                id="university_name"
+                value={draftSettings.batch_info.university_name}
+                onChange={(e) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    batch_info: { ...draftSettings.batch_info, university_name: e.target.value },
+                  })
+                }
+              />
+              {err("batch_info.university_name")}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="academic_year" className="text-xs font-medium">
+                Academic Year Label
+              </label>
+              <Input
+                id="academic_year"
+                value={draftSettings.batch_info.academic_year}
+                onChange={(e) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    batch_info: { ...draftSettings.batch_info, academic_year: e.target.value },
+                  })
+                }
+                placeholder="2025/2026"
+              />
+              {err("batch_info.academic_year")}
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <label htmlFor="tagline" className="text-xs font-medium">
+                Tagline
+              </label>
+              <Input
+                id="tagline"
+                value={draftSettings.batch_info.tagline}
+                onChange={(e) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    batch_info: { ...draftSettings.batch_info, tagline: e.target.value },
+                  })
+                }
+              />
+              {err("batch_info.tagline")}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="logo_url" className="text-xs font-medium">
+                Logo URL
+              </label>
+              <Input
+                id="logo_url"
+                value={draftSettings.batch_info.logo_url ?? ""}
+                onChange={(e) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    batch_info: {
+                      ...draftSettings.batch_info,
+                      logo_url: e.target.value.trim() === "" ? null : e.target.value,
+                    },
+                  })
+                }
+                placeholder="https://... or /logo.png"
+              />
+              <p className="text-xs text-muted-foreground">
+                Must use https:// or a relative / path.
+              </p>
+              {err("batch_info.logo_url")}
+            </div>
+
+            <div className="space-y-1.5">
+              <label htmlFor="default_theme" className="text-xs font-medium">
+                Default Theme
+              </label>
+              <select
+                id="default_theme"
+                value={draftSettings.batch_info.default_theme ?? "system"}
+                onChange={(e) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    batch_info: {
+                      ...draftSettings.batch_info,
+                      default_theme: e.target.value as "light" | "dark" | "system",
+                    },
+                  })
+                }
+                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+              >
+                <option value="system">System</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+              {err("batch_info.default_theme")}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === "portal" && (
+        <div role="tabpanel" className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Registration &amp; Verification Policy</CardTitle>
+              <CardDescription>
+                Control student onboarding, admin approval, and allowed university email domains.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <ToggleRow
+                id="allow_self_registration"
+                label="Allow Self Registration"
+                description="Allow students to create accounts via /register."
+                checked={draftSettings.registration_policy.allow_self_registration}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    registration_policy: {
+                      ...draftSettings.registration_policy,
+                      allow_self_registration: checked,
+                    },
+                  })
+                }
+              />
+              <ToggleRow
+                id="require_admin_verification"
+                label="Require Admin Verification"
+                description="New student registrations remain pending until verified by a representative."
+                checked={draftSettings.registration_policy.require_admin_verification}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    registration_policy: {
+                      ...draftSettings.registration_policy,
+                      require_admin_verification: checked,
+                    },
+                  })
+                }
+              />
+              <div className="space-y-1.5 pt-1">
+                <label htmlFor="allowed_email_domains" className="text-xs font-medium">
+                  Allowed Email Domains
+                </label>
+                <Input
+                  id="allowed_email_domains"
+                  value={domainsInput}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setDomainsInput(raw);
+                    const parsedDomains = raw
+                      .split(/[,\n]+/)
+                      .map((d) => d.trim().toLowerCase())
+                      .filter(Boolean);
+                    setDraftSettings({
+                      ...draftSettings,
+                      registration_policy: {
+                        ...draftSettings.registration_policy,
+                        allowed_email_domains: parsedDomains,
+                      },
+                    });
+                  }}
+                  placeholder="eng.ruh.ac.lk, gmail.com (leave blank to allow all)"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Comma-separated list of domain names. Leave empty to permit any domain.
+                </p>
+                {err("registration_policy.allowed_email_domains")}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Portal Availability &amp; Visibility</CardTitle>
+              <CardDescription>
+                Manage maintenance mode and what unverified student accounts can access.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <ToggleRow
+                id="portal_maintenance_mode"
+                label="Portal Maintenance Mode"
+                description="Temporarily restrict student portal access while admins perform updates."
+                checked={draftSettings.portal_policy.portal_maintenance_mode}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    portal_policy: {
+                      ...draftSettings.portal_policy,
+                      portal_maintenance_mode: checked,
+                    },
+                  })
+                }
+              />
+              <div className="space-y-1.5">
+                <label htmlFor="maintenance_message" className="text-xs font-medium">
+                  Maintenance Message
+                </label>
+                <Input
+                  id="maintenance_message"
+                  value={draftSettings.portal_policy.maintenance_message}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      portal_policy: {
+                        ...draftSettings.portal_policy,
+                        maintenance_message: e.target.value,
+                      },
+                    })
+                  }
+                />
+                {err("portal_policy.maintenance_message")}
+              </div>
+              <ToggleRow
+                id="allow_unverified_announcements"
+                label="Allow Unverified Users to View Announcements"
+                description="Show batch announcements to pending students before verification."
+                checked={draftSettings.portal_policy.allow_unverified_announcements}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    portal_policy: {
+                      ...draftSettings.portal_policy,
+                      allow_unverified_announcements: checked,
+                    },
+                  })
+                }
+              />
+              <ToggleRow
+                id="allow_unverified_document_access"
+                label="Allow Unverified Users to Access Documents"
+                description="Permit unverified accounts to open batch-wide documents."
+                checked={draftSettings.portal_policy.allow_unverified_document_access}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    portal_policy: {
+                      ...draftSettings.portal_policy,
+                      allow_unverified_document_access: checked,
+                    },
+                  })
+                }
+              />
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {activeTab === "academic" && (
+        <Card role="tabpanel">
+          <CardHeader>
+            <CardTitle className="text-base">Academic &amp; GPA Policy</CardTitle>
+            <CardDescription>
+              Batch-wide GPA calculation and result publication defaults. Manage academic years,
+              semesters, and modules in{" "}
+              <Link href="/admin/academics" className="text-primary hover:underline">
+                Academics
+              </Link>{" "}
+              and grading scales in{" "}
+              <Link href="/admin/results" className="text-primary hover:underline">
+                GPA &amp; Results
+              </Link>
+              .
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="decimal_places" className="text-xs font-medium">
+                  GPA Decimal Places (1–4)
+                </label>
+                <Input
+                  id="decimal_places"
+                  type="number"
+                  min={1}
+                  max={4}
+                  value={draftSettings.gpa_policy.decimal_places}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      gpa_policy: {
+                        ...draftSettings.gpa_policy,
+                        decimal_places: Number(e.target.value) || 2,
+                      },
+                    })
+                  }
+                />
+                {err("gpa_policy.decimal_places")}
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="repeat_grade_policy" className="text-xs font-medium">
+                  Repeat Grade Policy
+                </label>
+                <select
+                  id="repeat_grade_policy"
+                  value={draftSettings.gpa_policy.repeat_grade_policy}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      gpa_policy: {
+                        ...draftSettings.gpa_policy,
+                        repeat_grade_policy: e.target.value as "highest" | "latest" | "all",
+                      },
+                    })
+                  }
+                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                >
+                  <option value="highest">Highest Attempt</option>
+                  <option value="latest">Latest Attempt</option>
+                  <option value="all">Include All Attempts</option>
+                </select>
+                {err("gpa_policy.repeat_grade_policy")}
+              </div>
+            </div>
+
+            <ToggleRow
+              id="include_failed_in_gpa"
+              label="Include Failed Modules in GPA"
+              description="Count 0.0 grade-point modules in cumulative GPA denominator."
+              checked={draftSettings.gpa_policy.include_failed_in_gpa}
+              onChange={(checked) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  gpa_policy: {
+                    ...draftSettings.gpa_policy,
+                    include_failed_in_gpa: checked,
+                  },
+                })
+              }
+            />
+
+            <ToggleRow
+              id="auto_publish_results"
+              label="Automatically Publish Results"
+              description="Publish newly entered results immediately instead of saving as draft."
+              checked={draftSettings.gpa_policy.auto_publish_results ?? false}
+              onChange={(checked) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  gpa_policy: {
+                    ...draftSettings.gpa_policy,
+                    auto_publish_results: checked,
+                  },
+                })
+              }
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === "privacy" && (
+        <Card role="tabpanel">
+          <CardHeader>
+            <CardTitle className="text-base">Privacy &amp; Access</CardTitle>
+            <CardDescription>
+              Protect student contact details and control directory visibility. Role permissions are
+              managed separately in{" "}
+              <Link href="/admin/representatives" className="text-primary hover:underline">
+                Representatives
+              </Link>
+              .
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="directory_visibility" className="text-xs font-medium">
+                Directory Visibility
+              </label>
+              <select
+                id="directory_visibility"
+                value={draftSettings.privacy_policy.directory_visibility}
+                onChange={(e) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    privacy_policy: {
+                      ...draftSettings.privacy_policy,
+                      directory_visibility: e.target.value as
+                        | "active_only"
+                        | "verified_only"
+                        | "hidden",
+                    },
+                  })
+                }
+                className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm"
+              >
+                <option value="active_only">Active Students Only</option>
+                <option value="verified_only">Verified Students Only</option>
+                <option value="hidden">Hidden from Students</option>
+              </select>
+              {err("privacy_policy.directory_visibility")}
+            </div>
+
+            <ToggleRow
+              id="show_email_in_directory"
+              label="Show Email in Student Directory"
+              description="Display university email addresses in the peer directory."
+              checked={draftSettings.privacy_policy.show_email_in_directory}
+              onChange={(checked) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  privacy_policy: {
+                    ...draftSettings.privacy_policy,
+                    show_email_in_directory: checked,
+                  },
+                })
+              }
+            />
+
+            <ToggleRow
+              id="show_phone_in_directory"
+              label="Show Phone in Student Directory"
+              description="Display student phone numbers in the peer directory."
+              checked={draftSettings.privacy_policy.show_phone_in_directory}
+              onChange={(checked) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  privacy_policy: {
+                    ...draftSettings.privacy_policy,
+                    show_phone_in_directory: checked,
+                  },
+                })
+              }
+            />
+
+            <ToggleRow
+              id="allow_student_profile_edits"
+              label="Allow Students to Edit Their Profiles"
+              description="Permit students to update bio, phone, and emergency contact details."
+              checked={draftSettings.privacy_policy.allow_student_profile_edits}
+              onChange={(checked) =>
+                setDraftSettings({
+                  ...draftSettings,
+                  privacy_policy: {
+                    ...draftSettings.privacy_policy,
+                    allow_student_profile_edits: checked,
+                  },
+                })
+              }
+            />
+          </CardContent>
+        </Card>
+      )}
+
+      {activeTab === "preferences" && (
+        <Card role="tabpanel">
+          <CardHeader>
+            <CardTitle className="text-base">System Preferences</CardTitle>
+            <CardDescription>
+              Regional formatting, default notification channels, and audit log retention.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <label htmlFor="timezone" className="text-xs font-medium">
+                  Timezone (IANA)
+                </label>
+                <Input
+                  id="timezone"
+                  list="common-timezones"
+                  value={draftSettings.system_preferences.timezone}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      system_preferences: {
+                        ...draftSettings.system_preferences,
+                        timezone: e.target.value,
+                      },
+                    })
+                  }
+                />
+                <datalist id="common-timezones">
+                  {COMMON_TIMEZONES.map((tz) => (
+                    <option key={tz} value={tz} />
+                  ))}
+                </datalist>
+                {err("system_preferences.timezone")}
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="date_format" className="text-xs font-medium">
+                  Date Format
+                </label>
+                <select
+                  id="date_format"
+                  value={draftSettings.system_preferences.date_format}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      system_preferences: {
+                        ...draftSettings.system_preferences,
+                        date_format: e.target.value as
+                          | "YYYY-MM-DD"
+                          | "DD/MM/YYYY"
+                          | "MM/DD/YYYY",
+                      },
+                    })
+                  }
+                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                >
+                  <option value="YYYY-MM-DD">YYYY-MM-DD</option>
+                  <option value="DD/MM/YYYY">DD/MM/YYYY</option>
+                  <option value="MM/DD/YYYY">MM/DD/YYYY</option>
+                </select>
+                {err("system_preferences.date_format")}
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="audit_log_retention_days" className="text-xs font-medium">
+                  Audit Log Retention (30–3650 days)
+                </label>
+                <Input
+                  id="audit_log_retention_days"
+                  type="number"
+                  min={30}
+                  max={3650}
+                  value={draftSettings.system_preferences.audit_log_retention_days}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      system_preferences: {
+                        ...draftSettings.system_preferences,
+                        audit_log_retention_days: Number(e.target.value) || 365,
+                      },
+                    })
+                  }
+                />
+                {err("system_preferences.audit_log_retention_days")}
+              </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <ToggleRow
+                id="channel_in_app"
+                label="In-App Notifications"
+                description="Enable in-app notifications by default for batch updates."
+                checked={draftSettings.system_preferences.default_notification_channels.in_app}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    system_preferences: {
+                      ...draftSettings.system_preferences,
+                      default_notification_channels: {
+                        ...draftSettings.system_preferences.default_notification_channels,
+                        in_app: checked,
+                      },
+                    },
+                  })
+                }
+              />
+              <ToggleRow
+                id="channel_email"
+                label="Email Notifications"
+                description="Enable email delivery by default for important alerts."
+                checked={draftSettings.system_preferences.default_notification_channels.email}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    system_preferences: {
+                      ...draftSettings.system_preferences,
+                      default_notification_channels: {
+                        ...draftSettings.system_preferences.default_notification_channels,
+                        email: checked,
+                      },
+                    },
+                  })
+                }
+              />
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-3">
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          {isDirty ? (
+            <Badge variant="secondary">Unsaved changes</Badge>
+          ) : (
+            <span>All changes saved.</span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={discardChanges}
+            disabled={!isDirty || saving}
+          >
+            <RotateCcw className="h-3.5 w-3.5" /> Discard Changes
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void saveChanges()}
+            disabled={!isDirty || saving}
+          >
+            <Save className="h-3.5 w-3.5" /> {saving ? "Saving..." : "Save Changes"}
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}

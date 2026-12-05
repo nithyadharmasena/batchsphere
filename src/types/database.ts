@@ -77,3 +77,67 @@ export type GlobalSearchResult = {
   url_path: string;
   rank_score: number;
 };
+
+export type SystemSettingKey =
+  | "batch_info"
+  | "registration_policy"
+  | "portal_policy"
+  | "gpa_policy"
+  | "privacy_policy"
+  | "system_preferences";
+
+export interface BatchInfoSettings {
+  app_name?: string;
+  batch_name: string;
+  university_name: string;
+  academic_year: string;
+  tagline: string;
+  logo_url?: string | null;
+  default_theme?: "light" | "dark" | "system";
+}
+
+export interface RegistrationPolicySettings {
+  allow_self_registration: boolean;
+  require_admin_verification: boolean;
+  allowed_email_domains: string[];
+}
+
+export interface PortalPolicySettings {
+  portal_maintenance_mode: boolean;
+  maintenance_message: string;
+  allow_unverified_announcements: boolean;
+  allow_unverified_document_access: boolean;
+}
+
+export interface GpaPolicySettings {
+  decimal_places: number;
+  include_failed_in_gpa: boolean;
+  repeat_grade_policy: "highest" | "latest" | "all";
+  auto_publish_results?: boolean;
+}
+
+export interface PrivacyPolicySettings {
+  directory_visibility: "active_only" | "verified_only" | "hidden";
+  show_email_in_directory: boolean;
+  show_phone_in_directory: boolean;
+  allow_student_profile_edits: boolean;
+}
+
+export interface SystemPreferencesSettings {
+  timezone: string;
+  date_format: "YYYY-MM-DD" | "DD/MM/YYYY" | "MM/DD/YYYY";
+  default_notification_channels: {
+    in_app: boolean;
+    email: boolean;
+  };
+  audit_log_retention_days: number;
+}
+
+export interface SystemSettingsMap {
+  batch_info: BatchInfoSettings;
+  registration_policy: RegistrationPolicySettings;
+  portal_policy: PortalPolicySettings;
+  gpa_policy: GpaPolicySettings;
+  privacy_policy: PrivacyPolicySettings;
+  system_preferences: SystemPreferencesSettings;
+}

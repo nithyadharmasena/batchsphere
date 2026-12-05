@@ -1,0 +1,187 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+import {
+  batchInfoSettingsSchema,
+  gpaPolicySettingsSchema,
+  portalPolicySettingsSchema,
+  privacyPolicySettingsSchema,
+  registrationPolicySettingsSchema,
+  systemPreferencesSettingsSchema,
+} from "@/lib/validations/schemas";
+import type { SystemSettingKey, SystemSettingsMap } from "@/types/database";
+
+export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsMap = {
+  batch_info: {
+    app_name: "BatchSphere",
+    batch_name: "Engineering Batch 27",
+    university_name: "University Batch Portal",
+    academic_year: "2025/2026",
+    tagline: "One Batch. One Community. One Platform.",
+    logo_url: null,
+    default_theme: "system",
+  },
+  registration_policy: {
+    allow_self_registration: true,
+    require_admin_verification: true,
+    allowed_email_domains: [],
+  },
+  portal_policy: {
+    portal_maintenance_mode: false,
+    maintenance_message: "The student portal is undergoing scheduled maintenance.",
+    allow_unverified_announcements: true,
+    allow_unverified_document_access: false,
+  },
+  gpa_policy: {
+    decimal_places: 2,
+    include_failed_in_gpa: true,
+    repeat_grade_policy: "highest",
+    auto_publish_results: false,
+  },
+  privacy_policy: {
+    directory_visibility: "active_only",
+    show_email_in_directory: true,
+    show_phone_in_directory: false,
+    allow_student_profile_edits: true,
+  },
+  system_preferences: {
+    timezone: "Asia/Colombo",
+    date_format: "YYYY-MM-DD",
+    default_notification_channels: {
+      in_app: true,
+      email: true,
+    },
+    audit_log_retention_days: 365,
+  },
+};
+
+export function mergeAndValidateSetting<K extends SystemSettingKey>(
+  key: K,
+  rawValue: unknown
+): { value: SystemSettingsMap[K]; valid: boolean; errorDetails?: unknown } {
+  const defaults = DEFAULT_SYSTEM_SETTINGS[key];
+  const rawObj =
+    rawValue && typeof rawValue === "object" && !Array.isArray(rawValue)
+      ? (rawValue as Record<string, unknown>)
+      : null;
+
+  let candidate: unknown = defaults;
+  if (rawObj) {
+    if (key === "system_preferences") {
+      const defPrefs = DEFAULT_SYSTEM_SETTINGS.system_preferences;
+      const rawChannels =
+        rawObj.default_notification_channels &&
+        typeof rawObj.default_notification_channels === "object" &&
+        !Array.isArray(rawObj.default_notification_channels)
+          ? (rawObj.default_notification_channels as Record<string, unknown>)
+          : {};
+      candidate = {
+        ...defPrefs,
+        ...rawObj,
+        default_notification_channels: {
+          ...defPrefs.default_notification_channels,
+          ...rawChannels,
+        },
+      };
+    } else {
+      candidate = { ...defaults, ...rawObj };
+    }
+  } else if (rawValue !== undefined) {
+    return {
+      value: defaults,
+      valid: false,
+      errorDetails: { formErrors: ["Stored setting is not a JSON object"], fieldErrors: {} },
+    };
+  }
+
+  let parsed:
+    | ReturnType<typeof batchInfoSettingsSchema.safeParse>
+    | ReturnType<typeof registrationPolicySettingsSchema.safeParse>
+    | ReturnType<typeof portalPolicySettingsSchema.safeParse>
+    | ReturnType<typeof gpaPolicySettingsSchema.safeParse>
+    | ReturnType<typeof privacyPolicySettingsSchema.safeParse>
+    | ReturnType<typeof systemPreferencesSettingsSchema.safeParse>;
+
+  switch (key) {
+    case "batch_info":
+      parsed = batchInfoSettingsSchema.safeParse(candidate);
+      break;
+    case "registration_policy":
+      parsed = registrationPolicySettingsSchema.safeParse(candidate);
+      break;
+    case "portal_policy":
+      parsed = portalPolicySettingsSchema.safeParse(candidate);
+      break;
+    case "gpa_policy":
+      parsed = gpaPolicySettingsSchema.safeParse(candidate);
+      break;
+    case "privacy_policy":
+      parsed = privacyPolicySettingsSchema.safeParse(candidate);
+      break;
+    case "system_preferences":
+      parsed = systemPreferencesSettingsSchema.safeParse(candidate);
+      break;
+  }
+
+  if (!parsed.success) {
+    return {
+      value: defaults,
+      valid: false,
+      errorDetails: parsed.error.flatten(),
+    };
+  }
+
+  return {
+    value: parsed.data as SystemSettingsMap[K],
+    valid: true,
+  };
+}
+
+function resolveStoredSetting<K extends SystemSettingKey>(
+  key: K,
+  rawValue: unknown
+): SystemSettingsMap[K] {
+  const result = mergeAndValidateSetting(key, rawValue);
+  if (!result.valid) {
+    console.warn(
+      `[settings] Invalid stored JSONB for "${key}", falling back to defaults:`,
+      result.errorDetails
+    );
+  }
+  return result.value;
+}
+
+/**
+ * Loads all six System Settings categories using the authenticated Supabase
+ * server client. Throws explicitly on database errors instead of returning
+ * misleading defaults.
+ */
+export async function getSystemSettings(): Promise<SystemSettingsMap> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("system_settings")
+    .select("key, value");
+
+  if (error) {
+    throw new Error(`Failed to load system settings: ${error.message}`);
+  }
+
+  const byKey = new Map<string, unknown>();
+  for (const row of data ?? []) {
+    byKey.set(row.key, row.value);
+  }
+
+  return {
+    batch_info: resolveStoredSetting("batch_info", byKey.get("batch_info")),
+    registration_policy: resolveStoredSetting(
+      "registration_policy",
+      byKey.get("registration_policy")
+    ),
+    portal_policy: resolveStoredSetting("portal_policy", byKey.get("portal_policy")),
+    gpa_policy: resolveStoredSetting("gpa_policy", byKey.get("gpa_policy")),
+    privacy_policy: resolveStoredSetting("privacy_policy", byKey.get("privacy_policy")),
+    system_preferences: resolveStoredSetting(
+      "system_preferences",
+      byKey.get("system_preferences")
+    ),
+  };
+}

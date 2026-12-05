@@ -69,3 +69,162 @@ export const moduleSchema = z.object({
   is_core: z.boolean().default(true),
   description: z.string().default(""),
 });
+
+const safeLogoUrlSchema = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(
+    (val) => {
+      if (val === "") return true;
+      if (val.startsWith("/")) return !val.startsWith("//");
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === "https:";
+      } catch {
+        return false;
+      }
+    },
+    { message: "Logo URL must be an https:// URL or a relative / path" }
+  )
+  .optional()
+  .nullable();
+
+const emailDomainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9.-]+\.[a-z]{2,}$/, "Invalid email domain format");
+
+const ianaTimezoneSchema = z
+  .string()
+  .trim()
+  .min(1, "Timezone is required")
+  .refine(
+    (tz) => {
+      try {
+        Intl.DateTimeFormat(undefined, { timeZone: tz });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: "Must be a valid IANA timezone (e.g. Asia/Colombo)" }
+  );
+
+export const batchInfoSettingsSchema = z
+  .object({
+    app_name: z.string().trim().min(2).max(60).default("BatchSphere"),
+    batch_name: z.string().trim().min(2, "Batch name is required").max(120),
+    university_name: z.string().trim().min(2, "University name is required").max(160),
+    academic_year: z.string().trim().min(4, "Academic year is required").max(32),
+    tagline: z.string().trim().max(200).default(""),
+    logo_url: safeLogoUrlSchema,
+    default_theme: z.enum(["light", "dark", "system"]).default("system"),
+  })
+  .strict();
+
+export const registrationPolicySettingsSchema = z
+  .object({
+    allow_self_registration: z.boolean(),
+    require_admin_verification: z.boolean(),
+    allowed_email_domains: z.array(emailDomainSchema).max(20).default([]),
+  })
+  .strict();
+
+export const portalPolicySettingsSchema = z
+  .object({
+    portal_maintenance_mode: z.boolean(),
+    maintenance_message: z.string().trim().min(5).max(500),
+    allow_unverified_announcements: z.boolean(),
+    allow_unverified_document_access: z.boolean(),
+  })
+  .strict();
+
+export const gpaPolicySettingsSchema = z
+  .object({
+    decimal_places: z.coerce.number().int().min(1).max(4),
+    include_failed_in_gpa: z.boolean(),
+    repeat_grade_policy: z.enum(["highest", "latest", "all"]),
+    auto_publish_results: z.boolean().default(false),
+  })
+  .strict();
+
+export const privacyPolicySettingsSchema = z
+  .object({
+    directory_visibility: z.enum(["active_only", "verified_only", "hidden"]),
+    show_email_in_directory: z.boolean(),
+    show_phone_in_directory: z.boolean(),
+    allow_student_profile_edits: z.boolean(),
+  })
+  .strict();
+
+export const systemPreferencesSettingsSchema = z
+  .object({
+    timezone: ianaTimezoneSchema,
+    date_format: z.enum(["YYYY-MM-DD", "DD/MM/YYYY", "MM/DD/YYYY"]),
+    default_notification_channels: z
+      .object({
+        in_app: z.boolean(),
+        email: z.boolean(),
+      })
+      .strict(),
+    audit_log_retention_days: z.coerce.number().int().min(30).max(3650),
+  })
+  .strict();
+
+const nonEmptyObject = <T extends z.ZodRawShape>(schema: z.ZodObject<T, "strict">) =>
+  schema.partial().strict().refine((val) => Object.keys(val).length > 0, {
+    message: "At least one setting field must be provided",
+  });
+
+const partialSystemPreferencesSchema = z
+  .object({
+    timezone: ianaTimezoneSchema,
+    date_format: z.enum(["YYYY-MM-DD", "DD/MM/YYYY", "MM/DD/YYYY"]),
+    default_notification_channels: z
+      .object({
+        in_app: z.boolean(),
+        email: z.boolean(),
+      })
+      .strict()
+      .partial()
+      .refine((val) => Object.keys(val).length > 0, {
+        message: "At least one notification channel field must be provided",
+      }),
+    audit_log_retention_days: z.coerce.number().int().min(30).max(3650),
+  })
+  .strict()
+  .partial()
+  .refine((val) => Object.keys(val).length > 0, {
+    message: "At least one setting field must be provided",
+  });
+
+export const systemSettingUpdateSchema = z.discriminatedUnion("key", [
+  z.object({ key: z.literal("batch_info"), value: nonEmptyObject(batchInfoSettingsSchema) }).strict(),
+  z
+    .object({
+      key: z.literal("registration_policy"),
+      value: nonEmptyObject(registrationPolicySettingsSchema),
+    })
+    .strict(),
+  z
+    .object({
+      key: z.literal("portal_policy"),
+      value: nonEmptyObject(portalPolicySettingsSchema),
+    })
+    .strict(),
+  z.object({ key: z.literal("gpa_policy"), value: nonEmptyObject(gpaPolicySettingsSchema) }).strict(),
+  z
+    .object({
+      key: z.literal("privacy_policy"),
+      value: nonEmptyObject(privacyPolicySettingsSchema),
+    })
+    .strict(),
+  z
+    .object({
+      key: z.literal("system_preferences"),
+      value: partialSystemPreferencesSchema,
+    })
+    .strict(),
+]);
