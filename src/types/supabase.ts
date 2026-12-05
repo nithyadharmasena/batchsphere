@@ -1381,6 +1381,38 @@ export type Database = {
           },
         ];
       };
+      system_bootstrap_state: {
+        Row: {
+          id: boolean;
+          is_initialized: boolean;
+          initial_super_admin_profile_id: string | null;
+          initial_super_admin_email: string | null;
+          initialized_at: string | null;
+        };
+        Insert: {
+          id?: boolean;
+          is_initialized?: boolean;
+          initial_super_admin_profile_id?: string | null;
+          initial_super_admin_email?: string | null;
+          initialized_at?: string | null;
+        };
+        Update: {
+          id?: boolean;
+          is_initialized?: boolean;
+          initial_super_admin_profile_id?: string | null;
+          initial_super_admin_email?: string | null;
+          initialized_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "system_bootstrap_state_initial_super_admin_profile_id_fkey";
+            columns: ["initial_super_admin_profile_id"];
+            isOneToOne: true;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
     };
     Views: {
       [_ in never]: never;
@@ -1406,6 +1438,17 @@ export type Database = {
       current_student_id: {
         Args: Record<PropertyKey, never>;
         Returns: string | null;
+      };
+      is_batch_owner: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      bootstrap_initial_super_admin: {
+        Args: {
+          target_profile_id: string;
+          target_email: string;
+        };
+        Returns: Json;
       };
     };
     Enums: {

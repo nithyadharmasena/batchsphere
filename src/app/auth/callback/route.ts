@@ -1,15 +1,32 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { attemptInitialSuperAdminBootstrap } from "@/lib/auth/bootstrap";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/portal";
+  const rawNext = searchParams.get("next") ?? "/portal";
+  const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/portal";
 
   if (code) {
     const supabase = await createClient();
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+
+      if (user) {
+        try {
+          const bootstrap = await attemptInitialSuperAdminBootstrap(user);
+          if (bootstrap.status === "bootstrapped" && next === "/portal") {
+            return NextResponse.redirect(`${origin}/admin`);
+          }
+        } catch {
+          // Do not block normal login if bootstrap is unconfigured or already handled
+        }
+      }
+
       return NextResponse.redirect(`${origin}${next}`);
     }
   }
