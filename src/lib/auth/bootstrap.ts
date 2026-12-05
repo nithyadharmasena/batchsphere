@@ -98,22 +98,30 @@ export function isEligibleBootstrapUser(
 
 export async function isBootstrapInitialized(): Promise<boolean> {
   const admin = createAdminClient();
-  const { data: stateRow } = await admin
+  const { data: stateRow, error: stateError } = await admin
     .from("system_bootstrap_state")
     .select("is_initialized")
     .eq("id", true)
     .maybeSingle();
 
+  if (stateError) {
+    throw new Error(`Failed to query system_bootstrap_state: ${stateError.message}`);
+  }
+
   if (stateRow?.is_initialized) {
     return true;
   }
 
-  const { data: ownerRole } = await admin
+  const { data: ownerRole, error: ownerError } = await admin
     .from("user_roles")
     .select("id, role:roles!inner(slug)")
     .eq("role.slug", "batch_owner")
     .limit(1)
     .maybeSingle();
+
+  if (ownerError) {
+    throw new Error(`Failed to query user_roles: ${ownerError.message}`);
+  }
 
   return Boolean(ownerRole);
 }

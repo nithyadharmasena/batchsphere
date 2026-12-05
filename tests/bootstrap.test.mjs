@@ -424,3 +424,20 @@ test("10. Migration 006 and bootstrap.ts source invariants hold", () => {
   assert.match(bootstrapSrc, /ensureBootstrapProfile/);
   assert.match(bootstrapSrc, /hasVerifiedGoogleIdentity/);
 });
+
+test("11. Admin client rejects public publishable or anon keys as SUPABASE_SERVICE_ROLE_KEY", () => {
+  const adminSrc = fs.readFileSync(
+    path.join(rootDir, "src/lib/supabase/admin.ts"),
+    "utf8"
+  );
+  assert.match(adminSrc, /import\s+["']server-only["']/);
+  assert.match(adminSrc, /sb_publishable_/);
+  assert.match(adminSrc, /Invalid SUPABASE_SERVICE_ROLE_KEY/);
+
+  const bootstrapSrc = fs.readFileSync(
+    path.join(rootDir, "src/lib/auth/bootstrap.ts"),
+    "utf8"
+  );
+  assert.match(bootstrapSrc, /Failed to query system_bootstrap_state/);
+  assert.match(bootstrapSrc, /Failed to query user_roles/);
+});
