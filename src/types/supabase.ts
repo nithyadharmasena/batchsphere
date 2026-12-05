@@ -1443,6 +1443,12 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: boolean;
       };
+      is_initial_super_admin: {
+        Args: {
+          target_profile_id: string;
+        };
+        Returns: boolean;
+      };
       bootstrap_initial_super_admin: {
         Args: {
           target_profile_id: string;

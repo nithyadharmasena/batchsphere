@@ -23,7 +23,7 @@ BatchSphere is a production-ready, single-batch student coordination platform bu
 
 ### 1. Create a New Supabase Project
 1. Create a new project in [Supabase](https://supabase.com/dashboard).
-2. Run the 5 SQL migrations in `supabase/migrations/` in order (`001_initial_schema.sql` → `005_super_admin_bootstrap.sql`) via the Supabase SQL Editor or `supabase db push`.
+2. Run the 6 SQL migrations in `supabase/migrations/` in order (`001_initial_schema.sql` → `006_bootstrap_security_hardening.sql`) via the Supabase SQL Editor or `supabase db push`.
 3. Enable **Google OAuth** under **Authentication → Providers → Google** and add `https://your-domain.vercel.app/auth/callback` (and `http://localhost:3000/auth/callback` for local dev) as authorized redirect URLs.
 
 ### 2. Local Development

@@ -44,10 +44,12 @@ export async function POST() {
           { status: 503 }
         );
       case "email_not_verified":
+      case "google_identity_required":
         return NextResponse.json(
           {
             ok: false,
-            error: "Your authenticated email address must be verified before bootstrapping.",
+            error:
+              "A verified Google OAuth identity matching the configured account is required.",
           },
           { status: 403 }
         );

@@ -22,8 +22,17 @@ export async function GET(request: Request) {
           if (bootstrap.status === "bootstrapped" && next === "/portal") {
             return NextResponse.redirect(`${origin}/admin`);
           }
-        } catch {
-          // Do not block normal login if bootstrap is unconfigured or already handled
+          if (bootstrap.status === "error") {
+            console.error(
+              "[auth/callback] Initial Super Admin bootstrap returned error:",
+              bootstrap.message
+            );
+          }
+        } catch (err) {
+          console.error(
+            "[auth/callback] Initial Super Admin bootstrap threw unexpected error:",
+            err instanceof Error ? err.message : "Unknown error"
+          );
         }
       }
 

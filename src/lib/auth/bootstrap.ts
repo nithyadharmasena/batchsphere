@@ -7,6 +7,7 @@ export type BootstrapResult =
   | { status: "already_initialized"; initialized: true }
   | { status: "not_configured"; initialized: boolean }
   | { status: "email_not_verified"; initialized: boolean }
+  | { status: "google_identity_required"; initialized: boolean }
   | { status: "unauthorized_email"; initialized: boolean }
   | { status: "error"; message: string };
 
@@ -18,22 +19,71 @@ export function getConfiguredInitialSuperAdminEmail(): string | null {
   return raw;
 }
 
+export function hasVerifiedGoogleIdentity(
+  user: Pick<User, "email" | "email_confirmed_at" | "identities"> | null | undefined
+): boolean {
+  if (!user || !user.email || !user.email_confirmed_at) {
+    return false;
+  }
+
+  const normalizedUserEmail = user.email.trim().toLowerCase();
+  const googleIdentity = user.identities?.find(
+    (identity) => identity.provider === "google"
+  );
+
+  if (!googleIdentity) {
+    return false;
+  }
+
+  const identityData = googleIdentity.identity_data as
+    | Record<string, unknown>
+    | undefined;
+  if (!identityData) {
+    return false;
+  }
+
+  const isIdentityEmailVerified = identityData.email_verified === true;
+  const identityEmail =
+    typeof identityData.email === "string"
+      ? identityData.email.trim().toLowerCase()
+      : null;
+
+  return (
+    isIdentityEmailVerified &&
+    identityEmail !== null &&
+    identityEmail === normalizedUserEmail
+  );
+}
+
 export function isEligibleBootstrapUser(
-  user: Pick<User, "id" | "email" | "email_confirmed_at"> | null | undefined,
+  user: Pick<User, "id" | "email" | "email_confirmed_at" | "identities"> | null | undefined,
   configuredEmail: string | null
-): { eligible: true; email: string } | { eligible: false; reason: "unauthenticated" | "not_configured" | "email_not_verified" | "unauthorized_email" } {
+):
+  | { eligible: true; email: string }
+  | {
+      eligible: false;
+      reason:
+        | "unauthenticated"
+        | "not_configured"
+        | "email_not_verified"
+        | "google_identity_required"
+        | "unauthorized_email";
+    } {
   if (!user || !user.id || !user.email) {
     return { eligible: false, reason: "unauthenticated" };
   }
   if (!configuredEmail) {
     return { eligible: false, reason: "not_configured" };
   }
-  if (!user.email_confirmed_at) {
-    return { eligible: false, reason: "email_not_verified" };
-  }
   const normalizedUserEmail = user.email.trim().toLowerCase();
   if (normalizedUserEmail !== configuredEmail.trim().toLowerCase()) {
     return { eligible: false, reason: "unauthorized_email" };
+  }
+  if (!user.email_confirmed_at) {
+    return { eligible: false, reason: "email_not_verified" };
+  }
+  if (!hasVerifiedGoogleIdentity(user)) {
+    return { eligible: false, reason: "google_identity_required" };
   }
   return { eligible: true, email: normalizedUserEmail };
 }
@@ -62,20 +112,15 @@ export async function isBootstrapInitialized(): Promise<boolean> {
 
 /**
  * Attempts a one-time, atomic bootstrap of the initial Super Admin (`batch_owner`).
- * - Verifies email confirmation via Supabase Auth `User` object (never trusts client input).
- * - Matches against server-only `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL`.
- * - Delegates to the atomic `bootstrap_initial_super_admin` PostgreSQL RPC which
- *   locks `system_bootstrap_state` (`FOR UPDATE`), assigns `batch_owner`, and
- *   writes an audit log entry.
+ * - Checks configured email and verified Google OAuth identity BEFORE touching
+ *   the service-role admin client so ordinary student logins incur zero
+ *   privileged DB calls.
+ * - Verifies actual `user.identities` Google provider + `identity_data.email_verified === true`.
+ * - Delegates to the atomic `bootstrap_initial_super_admin` PostgreSQL RPC.
  */
 export async function attemptInitialSuperAdminBootstrap(
-  user: Pick<User, "id" | "email" | "email_confirmed_at">
+  user: Pick<User, "id" | "email" | "email_confirmed_at" | "identities">
 ): Promise<BootstrapResult> {
-  const initialized = await isBootstrapInitialized();
-  if (initialized) {
-    return { status: "already_initialized", initialized: true };
-  }
-
   const configuredEmail = getConfiguredInitialSuperAdminEmail();
   const check = isEligibleBootstrapUser(user, configuredEmail);
 
@@ -84,6 +129,11 @@ export async function attemptInitialSuperAdminBootstrap(
       return { status: "error", message: "Authenticated user is required." };
     }
     return { status: check.reason, initialized: false };
+  }
+
+  const initialized = await isBootstrapInitialized();
+  if (initialized) {
+    return { status: "already_initialized", initialized: true };
   }
 
   const admin = createAdminClient();
