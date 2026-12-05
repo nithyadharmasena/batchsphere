@@ -16,7 +16,7 @@ const ICON_MAP = {
   document: FileText,
 };
 
-export function GlobalSearchDialog() {
+export function GlobalSearchDialog({ appName = "BatchSphere" }: { appName?: string }) {
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -130,7 +130,7 @@ export function GlobalSearchDialog() {
           <div className="max-h-80 overflow-y-auto p-2">
             {query.trim().length < 2 ? (
               <p className="py-8 text-center text-xs text-muted-foreground">
-                Type at least 2 characters to search across BatchSphere.
+                Type at least 2 characters to search across {appName}.
               </p>
             ) : results.length === 0 && !loading ? (
               <p className="py-8 text-center text-xs text-muted-foreground">

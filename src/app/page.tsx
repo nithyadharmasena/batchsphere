@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getAuthContext } from "@/lib/auth/permissions";
+import { getAppBranding } from "@/lib/settings";
 import { Button } from "@/components/ui/button";
 
 export default async function HomePage() {
@@ -9,6 +10,8 @@ export default async function HomePage() {
     redirect(ctx.isAdminOrRep ? "/admin" : "/portal");
   }
 
+  const branding = await getAppBranding();
+
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-background px-4">
       <div className="w-full max-w-md space-y-6 text-center">
@@ -16,9 +19,9 @@ export default async function HomePage() {
           B
         </div>
         <div className="space-y-2">
-          <h1 className="text-3xl font-bold tracking-tight">BatchSphere</h1>
+          <h1 className="text-3xl font-bold tracking-tight">{branding.appName}</h1>
           <p className="text-sm text-muted-foreground">
-            One Batch. One Community. One Platform.
+            {branding.tagline}
           </p>
         </div>
         <p className="text-sm text-muted-foreground">

@@ -1,9 +1,13 @@
 import { requireAuth } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
+import { getAppBranding } from "@/lib/settings";
 import { AppShell } from "@/components/layout/app-shell";
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
-  const ctx = await requireAuth();
+  const [ctx, branding] = await Promise.all([
+    requireAuth(),
+    getAppBranding(),
+  ]);
   const supabase = await createClient();
 
   const { count } = await supabase
@@ -15,6 +19,7 @@ export default async function PortalLayout({ children }: { children: React.React
   return (
     <AppShell
       mode="portal"
+      appName={branding.appName}
       user={{
         fullName: ctx.fullName,
         email: ctx.email,

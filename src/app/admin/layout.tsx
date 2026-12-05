@@ -1,9 +1,13 @@
 import { requirePermission } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
+import { getAppBranding } from "@/lib/settings";
 import { AppShell } from "@/components/layout/app-shell";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const ctx = await requirePermission("admin.access");
+  const [ctx, branding] = await Promise.all([
+    requirePermission("admin.access"),
+    getAppBranding(),
+  ]);
   const supabase = await createClient();
 
   const { count } = await supabase
@@ -15,6 +19,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   return (
     <AppShell
       mode="admin"
+      appName={branding.appName}
       user={{
         fullName: ctx.fullName,
         email: ctx.email,

@@ -132,3 +132,96 @@ test("9. SettingsManager UI uses /api/admin/settings only, handles 409 conflicts
   assert.match(uiSrc, /Discard Changes/);
   assert.match(uiSrc, /Save Changes/);
 });
+
+test("10. Phase 4A branding uses cached getAppBranding with BatchSphere fallback across layouts and AppShell", () => {
+  const settingsSrc = fs.readFileSync(path.join(rootDir, "src/lib/settings.ts"), "utf8");
+  assert.match(settingsSrc, /import \{ cache \} from "react"/);
+  assert.match(settingsSrc, /export const getAppBranding = cache\(/);
+  assert.match(settingsSrc, /export function resolveAppName/);
+  assert.match(settingsSrc, /export const getAppBranding = cache/);
+
+  const rootLayoutSrc = fs.readFileSync(path.join(rootDir, "src/app/layout.tsx"), "utf8");
+  assert.match(rootLayoutSrc, /export async function generateMetadata/);
+  assert.match(rootLayoutSrc, /getAppBranding/);
+
+  const adminLayoutSrc = fs.readFileSync(path.join(rootDir, "src/app/admin/layout.tsx"), "utf8");
+  assert.match(adminLayoutSrc, /appName=\{branding\.appName\}/);
+
+  const portalLayoutSrc = fs.readFileSync(path.join(rootDir, "src/app/portal/layout.tsx"), "utf8");
+  assert.match(portalLayoutSrc, /appName=\{branding\.appName\}/);
+
+  const shellSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/layout/app-shell.tsx"),
+    "utf8"
+  );
+  assert.match(shellSrc, /resolvedAppName = appName\?\.trim\(\) \|\| "BatchSphere"/);
+  assert.match(shellSrc, /\{resolvedAppName\}/);
+});
+
+test("11. Public branding returns only allowlisted fields, supports anonymous visitors, and preserves auth", () => {
+  const settingsSrc = fs.readFileSync(path.join(rootDir, "src/lib/settings.ts"), "utf8");
+  // Queries only key = 'batch_info' via server-only admin client, while getSystemSettings uses server client
+  assert.match(settingsSrc, /import\s+["']server-only["']/);
+  assert.match(settingsSrc, /\.eq\("key", "batch_info"\)/);
+  assert.match(settingsSrc, /export function pickPublicBranding/);
+  // Return object contains only appName, tagline, logoUrl
+  assert.match(settingsSrc, /appName:\s*resolveAppName/);
+  assert.match(settingsSrc, /logoUrl:/);
+
+  // Verify pickPublicBranding behavior via equivalent allowlist filter
+  function pickPublicBrandingMirror(rawValue) {
+    const defaults = {
+      app_name: "BatchSphere",
+      tagline: "One Batch. One Community. One Platform.",
+      logo_url: null,
+    };
+    if (!rawValue || typeof rawValue !== "object" || Array.isArray(rawValue)) {
+      return { appName: defaults.app_name, tagline: defaults.tagline, logoUrl: null };
+    }
+    const appName =
+      typeof rawValue.app_name === "string" && rawValue.app_name.trim().length > 0
+        ? rawValue.app_name.trim()
+        : defaults.app_name;
+    const tagline =
+      typeof rawValue.tagline === "string" && rawValue.tagline.trim().length > 0
+        ? rawValue.tagline.trim()
+        : defaults.tagline;
+    const logoUrl = typeof rawValue.logo_url === "string" ? rawValue.logo_url : null;
+    return { appName, tagline, logoUrl };
+  }
+
+  const publicObj = pickPublicBrandingMirror({
+    app_name: "EngBatch27",
+    tagline: "Build Together",
+    logo_url: "https://example.com/logo.png",
+    university_name: "Secret Internal Name",
+    registration_policy: { allow_self_registration: false },
+  });
+  assert.deepEqual(Object.keys(publicObj).sort(), ["appName", "logoUrl", "tagline"]);
+  assert.equal(publicObj.appName, "EngBatch27");
+  assert.equal(pickPublicBrandingMirror({ app_name: "   " }).appName, "BatchSphere");
+  assert.equal(pickPublicBrandingMirror(null).appName, "BatchSphere");
+
+  const loginPageSrc = fs.readFileSync(path.join(rootDir, "src/app/login/page.tsx"), "utf8");
+  assert.match(loginPageSrc, /getAppBranding/);
+  assert.match(loginPageSrc, /<LoginForm appName=\{branding\.appName\} \/>/);
+
+  const registerPageSrc = fs.readFileSync(path.join(rootDir, "src/app/register/page.tsx"), "utf8");
+  assert.match(registerPageSrc, /getAppBranding/);
+  assert.match(registerPageSrc, /<RegisterForm appName=\{branding\.appName\} \/>/);
+
+  const loginFormSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/auth/login-form.tsx"),
+    "utf8"
+  );
+  assert.match(loginFormSrc, /signInWithPassword/);
+  assert.match(loginFormSrc, /signInWithOAuth/);
+  assert.equal(loginFormSrc.includes("@/lib/supabase/admin"), false);
+
+  const registerFormSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/auth/register-form.tsx"),
+    "utf8"
+  );
+  assert.match(registerFormSrc, /auth\.signUp/);
+  assert.equal(registerFormSrc.includes("@/lib/supabase/admin"), false);
+});

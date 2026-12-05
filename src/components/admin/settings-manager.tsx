@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -120,6 +121,7 @@ function ToggleRow({
 }
 
 export function SettingsManager() {
+  const router = useRouter();
   const [activeTab, setActiveTab] = React.useState<TabId>("general");
   const [savedSettings, setSavedSettings] = React.useState<SystemSettingsMap | null>(null);
   const [draftSettings, setDraftSettings] = React.useState<SystemSettingsMap | null>(null);
@@ -283,6 +285,7 @@ export function SettingsManager() {
       setDraftSettings(structuredClone(updatedSaved));
       setDomainsInput(updatedSaved.registration_policy.allowed_email_domains.join(", "));
       toast.success("System settings saved.");
+      router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save settings.");
     } finally {

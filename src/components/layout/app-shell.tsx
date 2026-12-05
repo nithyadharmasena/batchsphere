@@ -80,6 +80,7 @@ const PORTAL_NAV: NavItem[] = [
 
 interface AppShellProps {
   mode: "admin" | "portal";
+  appName?: string;
   user: {
     fullName: string;
     email: string;
@@ -91,7 +92,14 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
-export function AppShell({ mode, user, unreadNotifications, children }: AppShellProps) {
+export function AppShell({
+  mode,
+  appName,
+  user,
+  unreadNotifications,
+  children,
+}: AppShellProps) {
+  const resolvedAppName = appName?.trim() || "BatchSphere";
   const pathname = usePathname();
   const router = useRouter();
   const { theme, setTheme } = useTheme();
@@ -118,7 +126,7 @@ export function AppShell({ mode, user, unreadNotifications, children }: AppShell
             B
           </div>
           <div className="leading-tight">
-            <span className="block text-sm font-semibold tracking-tight">BatchSphere</span>
+            <span className="block truncate text-sm font-semibold tracking-tight">{resolvedAppName}</span>
             <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">
               {mode === "admin" ? "Batch Admin" : "Student Portal"}
             </span>
@@ -213,7 +221,7 @@ export function AppShell({ mode, user, unreadNotifications, children }: AppShell
             >
               <Menu className="h-5 w-5" />
             </button>
-            <GlobalSearchDialog />
+            <GlobalSearchDialog appName={resolvedAppName} />
           </div>
 
           <div className="flex items-center gap-2">

@@ -1,5 +1,7 @@
+import { cache } from "react";
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   batchInfoSettingsSchema,
   gpaPolicySettingsSchema,
@@ -185,3 +187,59 @@ export async function getSystemSettings(): Promise<SystemSettingsMap> {
     ),
   };
 }
+
+export const DEFAULT_APP_NAME = "BatchSphere";
+
+export interface AppBranding {
+  appName: string;
+  tagline: string;
+  logoUrl: string | null;
+}
+
+export function resolveAppName(rawName?: string | null): string {
+  const trimmed = typeof rawName === "string" ? rawName.trim() : "";
+  return trimmed.length > 0 ? trimmed : DEFAULT_APP_NAME;
+}
+
+export function pickPublicBranding(rawValue: unknown): AppBranding {
+  const defaults = DEFAULT_SYSTEM_SETTINGS.batch_info;
+  if (rawValue === undefined || rawValue === null) {
+    return {
+      appName: resolveAppName(defaults.app_name),
+      tagline: defaults.tagline,
+      logoUrl: defaults.logo_url ?? null,
+    };
+  }
+  const resolved = resolveStoredSetting("batch_info", rawValue);
+  return {
+    appName: resolveAppName(resolved.app_name),
+    tagline: resolved.tagline.trim() || defaults.tagline,
+    logoUrl: resolved.logo_url ?? null,
+  };
+}
+
+/**
+ * Per-request cached loader for public application branding (`batch_info`).
+ * Uses the server-only service-role client to read ONLY `key = 'batch_info'`
+ * and returns strictly allowlisted public fields (`appName`, `tagline`, `logoUrl`),
+ * so anonymous visitors on `/`, `/login`, and `/register` see configured branding
+ * without weakening `system_settings` RLS. Safely falls back to "BatchSphere".
+ */
+export const getAppBranding = cache(async (): Promise<AppBranding> => {
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("system_settings")
+      .select("value")
+      .eq("key", "batch_info")
+      .maybeSingle();
+
+    if (error || !data?.value) {
+      return pickPublicBranding(undefined);
+    }
+
+    return pickPublicBranding(data.value);
+  } catch {
+    return pickPublicBranding(undefined);
+  }
+});

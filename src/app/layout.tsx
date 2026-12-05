@@ -2,16 +2,20 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "@/components/theme-provider";
+import { getAppBranding } from "@/lib/settings";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
-export const metadata: Metadata = {
-  title: "BatchSphere — One Batch. One Community. One Platform.",
-  description:
-    "Unified single-batch student coordination platform for directory management, academics, GPA, department selection, events, and governance.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await getAppBranding();
+  return {
+    title: `${branding.appName} — ${branding.tagline}`,
+    description:
+      "Unified single-batch student coordination platform for directory management, academics, GPA, department selection, events, and governance.",
+  };
+}
 
 export default function RootLayout({
   children,
