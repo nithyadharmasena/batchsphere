@@ -29,7 +29,7 @@ BatchSphere is a production-ready, single-batch student coordination platform bu
 ### 2. Local Development
 ```bash
 cp .env.example .env.local
-# Fill in NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY
+# Fill in NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or legacy NEXT_PUBLIC_SUPABASE_ANON_KEY), and SUPABASE_SERVICE_ROLE_KEY
 npm install
 npm run typecheck
 npm run test
@@ -39,5 +39,5 @@ npm run dev
 ### 3. Deploy to Vercel
 1. Push this repository to a new GitHub repository named `batchsphere`.
 2. Import the repository in [Vercel](https://vercel.com/new).
-3. Configure `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY`.
+3. Configure `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`), and `SUPABASE_SERVICE_ROLE_KEY`.
 4. Deploy and verify `/api/health` returns `{ "ok": true }`.
