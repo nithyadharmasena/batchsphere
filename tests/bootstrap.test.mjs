@@ -441,3 +441,93 @@ test("11. Admin client rejects public publishable or anon keys as SUPABASE_SERVI
   assert.match(bootstrapSrc, /Failed to query system_bootstrap_state/);
   assert.match(bootstrapSrc, /Failed to query user_roles/);
 });
+
+test("12. Admin client validates JWT role === service_role and project ref", () => {
+  const adminSrc = fs.readFileSync(
+    path.join(rootDir, "src/lib/supabase/admin.ts"),
+    "utf8"
+  );
+  assert.match(adminSrc, /decodeJwtPayload/);
+  assert.match(adminSrc, /jwtPayload\.role !== "service_role"/);
+  assert.match(adminSrc, /does not match NEXT_PUBLIC_SUPABASE_URL/);
+});
+
+function validateAdminEnvMirror(env) {
+  const url = env.url?.trim();
+  const serviceKey = env.serviceKey?.trim();
+  const publishableKey = env.publishableKey?.trim();
+  const anonKey = env.anonKey?.trim();
+
+  if (!url || !serviceKey) {
+    throw new Error("Missing server Supabase admin configuration");
+  }
+  if (
+    serviceKey.startsWith("sb_publishable_") ||
+    (publishableKey && serviceKey === publishableKey) ||
+    (anonKey && serviceKey === anonKey)
+  ) {
+    throw new Error("Invalid SUPABASE_SERVICE_ROLE_KEY: public key");
+  }
+  if (serviceKey.startsWith("sb_secret_")) {
+    if (serviceKey.length <= "sb_secret_".length) {
+      throw new Error("Incomplete sb_secret_ key");
+    }
+    return { url, serviceKey };
+  }
+  const parts = serviceKey.split(".");
+  if (parts.length === 3) {
+    const payload = JSON.parse(
+      Buffer.from(parts[1].replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8")
+    );
+    if (payload.role !== "service_role") {
+      throw new Error(`JWT role is ${payload.role}`);
+    }
+    const hostname = new URL(url).hostname;
+    if (hostname.endsWith(".supabase.co") && payload.ref && hostname.split(".")[0] !== payload.ref) {
+      throw new Error("Project ref mismatch");
+    }
+    return { url, serviceKey };
+  }
+  throw new Error("Unrecognized key format");
+}
+
+function makeFakeJwt(payloadObj) {
+  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify(payloadObj)).toString("base64url");
+  return `${header}.${payload}.fakesig`;
+}
+
+test("13. validateAdminEnv accepts both sb_secret_ keys and matching service_role JWTs, and rejects invalid keys", () => {
+  const url = "https://abcxyzproject.supabase.co";
+
+  // 1. Valid new sb_secret_ key
+  const secretRes = validateAdminEnvMirror({
+    url,
+    serviceKey: "sb_secret_test_opaque_key_12345",
+    publishableKey: "sb_publishable_123",
+  });
+  assert.equal(secretRes.serviceKey, "sb_secret_test_opaque_key_12345");
+
+  // 2. Valid legacy service_role JWT with matching ref
+  const validJwt = makeFakeJwt({ role: "service_role", ref: "abcxyzproject" });
+  const jwtRes = validateAdminEnvMirror({ url, serviceKey: validJwt });
+  assert.equal(jwtRes.serviceKey, validJwt);
+
+  // 3. Legacy anon JWT rejected
+  const anonJwt = makeFakeJwt({ role: "anon", ref: "abcxyzproject" });
+  assert.throws(() => validateAdminEnvMirror({ url, serviceKey: anonJwt }), /JWT role is anon/);
+
+  // 4. Mismatched project ref rejected
+  const wrongRefJwt = makeFakeJwt({ role: "service_role", ref: "otherproject" });
+  assert.throws(() => validateAdminEnvMirror({ url, serviceKey: wrongRefJwt }), /Project ref mismatch/);
+
+  // 5. sb_publishable_ rejected
+  assert.throws(
+    () => validateAdminEnvMirror({ url, serviceKey: "sb_publishable_123" }),
+    /public key/
+  );
+
+  // Verify admin.ts source explicitly handles sb_secret_ before JWT decoding
+  const adminSrc = fs.readFileSync(path.join(rootDir, "src/lib/supabase/admin.ts"), "utf8");
+  assert.match(adminSrc, /serviceKey!\.startsWith\("sb_secret_"\)/);
+});

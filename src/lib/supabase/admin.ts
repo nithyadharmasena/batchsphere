@@ -2,6 +2,19 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/supabase";
 
+function decodeJwtPayload(token: string): Record<string, unknown> | null {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = Buffer.from(base64, "base64").toString("utf8");
+    const parsed = JSON.parse(json) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function validateAdminEnv(env: {
   url?: string;
   serviceKey?: string;
@@ -37,7 +50,49 @@ export function validateAdminEnv(env: {
     );
   }
 
-  return { url: url!, serviceKey: serviceKey! };
+  // 1. New Supabase Secret API key format (opaque sb_secret_... string, not a JWT)
+  if (serviceKey!.startsWith("sb_secret_")) {
+    if (serviceKey!.length <= "sb_secret_".length) {
+      throw new Error("Invalid SUPABASE_SERVICE_ROLE_KEY: incomplete sb_secret_ key.");
+    }
+    return { url: url!, serviceKey: serviceKey! };
+  }
+
+  // 2. Legacy Supabase service_role JWT format (eyJ...)
+  if (serviceKey!.split(".").length === 3) {
+    const jwtPayload = decodeJwtPayload(serviceKey!);
+    if (!jwtPayload) {
+      throw new Error("Invalid SUPABASE_SERVICE_ROLE_KEY: malformed JWT payload.");
+    }
+
+    if (jwtPayload.role !== "service_role") {
+      throw new Error(
+        `Invalid SUPABASE_SERVICE_ROLE_KEY: JWT role is "${String(jwtPayload.role ?? "unknown")}", expected "service_role".`
+      );
+    }
+
+    if (typeof jwtPayload.ref === "string" && jwtPayload.ref.length > 0) {
+      let urlRef: string;
+      try {
+        const hostname = new URL(url!).hostname;
+        urlRef = hostname.endsWith(".supabase.co") ? hostname.split(".")[0] : "";
+      } catch {
+        throw new Error("Invalid NEXT_PUBLIC_SUPABASE_URL format.");
+      }
+
+      if (urlRef && urlRef !== jwtPayload.ref) {
+        throw new Error(
+          `SUPABASE_SERVICE_ROLE_KEY project ref ("${jwtPayload.ref}") does not match NEXT_PUBLIC_SUPABASE_URL ("${urlRef}").`
+        );
+      }
+    }
+
+    return { url: url!, serviceKey: serviceKey! };
+  }
+
+  throw new Error(
+    'Invalid SUPABASE_SERVICE_ROLE_KEY: expected a legacy "service_role" JWT or a Supabase "sb_secret_..." key.'
+  );
 }
 
 export function createAdminClient() {
