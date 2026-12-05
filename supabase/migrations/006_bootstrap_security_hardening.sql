@@ -170,7 +170,7 @@ DECLARE
   profile_email TEXT;
   normalized_email TEXT;
 BEGIN
-  normalized_email := pg_catalog.lower(pg_catalog.btrim(pg_catalog.coalesce(target_email, '')));
+  normalized_email := pg_catalog.lower(pg_catalog.btrim(COALESCE(target_email, '')));
   IF target_profile_id IS NULL OR normalized_email = '' THEN
     RETURN pg_catalog.jsonb_build_object(
       'status', 'invalid_input',
@@ -199,7 +199,7 @@ BEGIN
     WHERE r.slug = 'batch_owner'
   ) INTO owner_exists;
 
-  IF pg_catalog.coalesce(state_row.is_initialized, FALSE) OR owner_exists THEN
+  IF COALESCE(state_row.is_initialized, FALSE) OR owner_exists THEN
     RETURN pg_catalog.jsonb_build_object(
       'status', 'already_initialized',
       'initialized', TRUE
