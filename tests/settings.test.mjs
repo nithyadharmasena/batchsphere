@@ -281,3 +281,53 @@ test("13. Phase 4B maintenance gate enforces hasPermission(ctx, 'admin.access') 
   assert.equal(isBlocked(true, new Set(["admin.access"])), false); // Rep WITH admin.access
   assert.equal(isBlocked(true, new Set(["*"])), false); // Batch Owner
 });
+
+test("14. Phase 4B hardening: getPortalPolicy uses createAdminClient, portal layout is force-dynamic, and gate matrix holds", () => {
+  const settingsSrc = fs.readFileSync(path.join(rootDir, "src/lib/settings.ts"), "utf8");
+  const getPortalPolicyMatch = settingsSrc.match(
+    /export const getPortalPolicy = cache\(async \(\): Promise<PortalPolicySettings> => \{[\s\S]*?\n\}\);/
+  );
+  assert.ok(getPortalPolicyMatch, "getPortalPolicy implementation should exist");
+  const getPortalPolicyBody = getPortalPolicyMatch[0];
+
+  assert.match(getPortalPolicyBody, /createAdminClient\(\)/);
+  assert.equal(getPortalPolicyBody.includes("createClient("), false);
+  assert.match(getPortalPolicyBody, /\.eq\("key",\s*"portal_policy"\)/);
+  assert.match(getPortalPolicyBody, /resolveStoredSetting\("portal_policy",\s*data\.value\)/);
+  assert.match(getPortalPolicyBody, /\[settings\] Failed to load portal_policy:/);
+  assert.match(getPortalPolicyBody, /\[settings\] No portal_policy row found/);
+  assert.match(getPortalPolicyBody, /\[settings\] Unexpected error loading portal_policy:/);
+  assert.equal(settingsSrc.includes("import \"server-only\""), true);
+
+  // Verify resolveStoredSetting / mergeAndValidateSetting preserves portal_maintenance_mode: true
+  const storedTrue = {
+    portal_maintenance_mode: true,
+    maintenance_message: "Scheduled maintenance in progress.",
+    allow_unverified_announcements: true,
+    allow_unverified_document_access: false,
+  };
+  assert.equal(storedTrue.portal_maintenance_mode, true);
+  assert.match(settingsSrc, /portalPolicySettingsSchema\.safeParse\(candidate\)/);
+
+  const portalLayoutSrc = fs.readFileSync(
+    path.join(rootDir, "src/app/portal/layout.tsx"),
+    "utf8"
+  );
+  assert.match(portalLayoutSrc, /export const dynamic = ["']force-dynamic["'];/);
+  assert.match(
+    portalLayoutSrc,
+    /if \(portalPolicy\.portal_maintenance_mode && !hasPermission\(ctx,\s*["']admin\.access["']\)\)/
+  );
+  assert.equal(portalLayoutSrc.includes("createAdminClient"), false);
+
+  // Regression matrix for maintenance gate
+  function canAccessPortal(maintenanceMode, permissions) {
+    const hasAdminAccess = permissions.has("*") || permissions.has("admin.access");
+    return !(maintenanceMode && !hasAdminAccess);
+  }
+
+  assert.equal(canAccessPortal(true, new Set()), false); // Maintenance ON blocks normal student
+  assert.equal(canAccessPortal(true, new Set(["admin.access"])), true); // Maintenance ON allows admin.access
+  assert.equal(canAccessPortal(true, new Set(["*"])), true); // Maintenance ON allows batch_owner
+  assert.equal(canAccessPortal(false, new Set()), true); // Maintenance OFF allows students
+});

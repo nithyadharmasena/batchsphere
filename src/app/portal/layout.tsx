@@ -4,6 +4,8 @@ import { getAppBranding, getPortalPolicy } from "@/lib/settings";
 import { AppShell } from "@/components/layout/app-shell";
 import { PortalMaintenanceView } from "@/components/portal/maintenance-view";
 
+export const dynamic = "force-dynamic";
+
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const [ctx, branding, portalPolicy] = await Promise.all([
     requireAuth(),

@@ -254,15 +254,17 @@ export const getAppBranding = cache(async (): Promise<AppBranding> => {
 });
 
 /**
- * Per-request cached loader for `portal_policy` using the authenticated server
- * client. Safely falls back to defaults (`portal_maintenance_mode: false`) if
- * the row is missing or an unexpected error occurs.
+ * Per-request cached loader for `portal_policy` using the server-only
+ * service-role client so student RLS/grant differences cannot silently disable
+ * maintenance mode. Restricted strictly to `key = 'portal_policy'`.
+ * Safely falls back to defaults (`portal_maintenance_mode: false`) if the row
+ * is missing, invalid, or an unexpected error occurs.
  */
 export const getPortalPolicy = cache(async (): Promise<PortalPolicySettings> => {
   const defaults = DEFAULT_SYSTEM_SETTINGS.portal_policy;
   try {
-    const supabase = await createClient();
-    const { data, error } = await supabase
+    const admin = createAdminClient();
+    const { data, error } = await admin
       .from("system_settings")
       .select("value")
       .eq("key", "portal_policy")
@@ -274,6 +276,7 @@ export const getPortalPolicy = cache(async (): Promise<PortalPolicySettings> => 
     }
 
     if (!data?.value) {
+      console.warn("[settings] No portal_policy row found, using default portal_policy.");
       return defaults;
     }
 
