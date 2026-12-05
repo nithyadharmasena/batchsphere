@@ -1,13 +1,25 @@
-import { requireAuth } from "@/lib/auth/permissions";
+import { hasPermission, requireAuth } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
-import { getAppBranding } from "@/lib/settings";
+import { getAppBranding, getPortalPolicy } from "@/lib/settings";
 import { AppShell } from "@/components/layout/app-shell";
+import { PortalMaintenanceView } from "@/components/portal/maintenance-view";
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
-  const [ctx, branding] = await Promise.all([
+  const [ctx, branding, portalPolicy] = await Promise.all([
     requireAuth(),
     getAppBranding(),
+    getPortalPolicy(),
   ]);
+
+  if (portalPolicy.portal_maintenance_mode && !hasPermission(ctx, "admin.access")) {
+    return (
+      <PortalMaintenanceView
+        appName={branding.appName}
+        message={portalPolicy.maintenance_message}
+      />
+    );
+  }
+
   const supabase = await createClient();
 
   const { count } = await supabase

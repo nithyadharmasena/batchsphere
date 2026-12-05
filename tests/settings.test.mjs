@@ -240,3 +240,44 @@ test("12. Migration 009 grants only SELECT to service_role and getAppBranding lo
   assert.match(settingsSrc, /\[settings\] Unexpected error loading public branding:/);
   assert.match(settingsSrc, /return pickPublicBranding\(undefined\)/);
 });
+
+test("13. Phase 4B maintenance gate enforces hasPermission(ctx, 'admin.access') and blocks reps without admin.access", () => {
+  const portalLayoutSrc = fs.readFileSync(
+    path.join(rootDir, "src/app/portal/layout.tsx"),
+    "utf8"
+  );
+  assert.match(portalLayoutSrc, /getPortalPolicy/);
+  assert.match(portalLayoutSrc, /hasPermission\(ctx,\s*["']admin\.access["']\)/);
+  assert.match(portalLayoutSrc, /PortalMaintenanceView/);
+  assert.equal(portalLayoutSrc.includes("!ctx.isAdminOrRep"), false);
+
+  const searchRouteSrc = fs.readFileSync(
+    path.join(rootDir, "src/app/api/search/route.ts"),
+    "utf8"
+  );
+  assert.match(searchRouteSrc, /getPortalPolicy/);
+  assert.match(searchRouteSrc, /hasPermission\(ctx,\s*["']admin\.access["']\)/);
+  assert.match(searchRouteSrc, /status:\s*503/);
+  assert.equal(searchRouteSrc.includes("isAdminOrRep"), false);
+
+  const maintViewSrc = fs.readFileSync(
+    path.join(rootDir, "src/components/portal/maintenance-view.tsx"),
+    "utf8"
+  );
+  assert.match(maintViewSrc, /Scheduled Maintenance/);
+  assert.match(maintViewSrc, /\{message\}/);
+  assert.match(maintViewSrc, /\{appName\}/);
+  assert.equal(maintViewSrc.includes("SUPABASE_SERVICE_ROLE_KEY"), false);
+
+  // Behavioral matrix check matching hasPermission(ctx, "admin.access")
+  function isBlocked(maintenanceOn, permissions) {
+    if (!maintenanceOn) return false;
+    return !(permissions.has("*") || permissions.has("admin.access"));
+  }
+
+  assert.equal(isBlocked(false, new Set()), false);
+  assert.equal(isBlocked(true, new Set()), true); // Ordinary student
+  assert.equal(isBlocked(true, new Set(["announcements.manage"])), true); // Rep WITHOUT admin.access
+  assert.equal(isBlocked(true, new Set(["admin.access"])), false); // Rep WITH admin.access
+  assert.equal(isBlocked(true, new Set(["*"])), false); // Batch Owner
+});

@@ -10,7 +10,7 @@ import {
   registrationPolicySettingsSchema,
   systemPreferencesSettingsSchema,
 } from "@/lib/validations/schemas";
-import type { SystemSettingKey, SystemSettingsMap } from "@/types/database";
+import type { PortalPolicySettings, SystemSettingKey, SystemSettingsMap } from "@/types/database";
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsMap = {
   batch_info: {
@@ -250,5 +250,39 @@ export const getAppBranding = cache(async (): Promise<AppBranding> => {
       err instanceof Error ? err.message : "Unknown error"
     );
     return pickPublicBranding(undefined);
+  }
+});
+
+/**
+ * Per-request cached loader for `portal_policy` using the authenticated server
+ * client. Safely falls back to defaults (`portal_maintenance_mode: false`) if
+ * the row is missing or an unexpected error occurs.
+ */
+export const getPortalPolicy = cache(async (): Promise<PortalPolicySettings> => {
+  const defaults = DEFAULT_SYSTEM_SETTINGS.portal_policy;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("system_settings")
+      .select("value")
+      .eq("key", "portal_policy")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[settings] Failed to load portal_policy:", error.message);
+      return defaults;
+    }
+
+    if (!data?.value) {
+      return defaults;
+    }
+
+    return resolveStoredSetting("portal_policy", data.value);
+  } catch (err) {
+    console.error(
+      "[settings] Unexpected error loading portal_policy:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
+    return defaults;
   }
 });
