@@ -978,6 +978,8 @@ export type Database = {
           capacity: number | null;
           registration_required: boolean;
           status: string;
+          responsible_rep_id: string | null;
+          attachment_document_id: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -994,6 +996,8 @@ export type Database = {
           capacity?: number | null;
           registration_required?: boolean;
           status?: string;
+          responsible_rep_id?: string | null;
+          attachment_document_id?: string | null;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -1010,6 +1014,8 @@ export type Database = {
           capacity?: number | null;
           registration_required?: boolean;
           status?: string;
+          responsible_rep_id?: string | null;
+          attachment_document_id?: string | null;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
