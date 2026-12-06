@@ -1418,6 +1418,21 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      get_student_directory: {
+        Args: {
+          search_query?: string | null;
+          max_rows?: number;
+        };
+        Returns: Array<{
+          id: string;
+          registration_number: string;
+          full_name: string;
+          email: string | null;
+          phone: string | null;
+          department_code: string | null;
+          department_name: string | null;
+        }>;
+      };
       global_search: {
         Args: {
           search_query: string;

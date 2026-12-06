@@ -19,19 +19,14 @@ export default async function PortalDirectoryPage({
   const { q } = await searchParams;
   const supabase = await createClient();
 
-  let query = supabase
-    .from("students")
-    .select("id, registration_number, full_name, email, department:departments(code, name)")
-    .eq("status", "active")
-    .order("registration_number", { ascending: true })
-    .limit(100);
+  const { data: students } = await supabase.rpc("get_student_directory", {
+    search_query: q?.trim() ? q.trim() : null,
+    max_rows: 100,
+  });
 
-  if (q && q.trim().length > 0) {
-    const term = `%${q.trim()}%`;
-    query = query.or(`full_name.ilike.${term},registration_number.ilike.${term},email.ilike.${term}`);
-  }
-
-  const { data: students } = await query;
+  const rows = students ?? [];
+  const showEmail = rows.some((s) => s.email !== null);
+  const showPhone = rows.some((s) => s.phone !== null);
 
   return (
     <div className="space-y-6">
@@ -47,31 +42,37 @@ export default async function PortalDirectoryPage({
           <TableRow>
             <TableHead>Reg No</TableHead>
             <TableHead>Full Name</TableHead>
-            <TableHead>Email</TableHead>
+            {showEmail && <TableHead>Email</TableHead>}
+            {showPhone && <TableHead>Phone</TableHead>}
             <TableHead>Department</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {(students ?? []).length === 0 ? (
+          {rows.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={4} className="py-8 text-center text-muted-foreground">
-                No active students found.
+              <TableCell
+                colSpan={3 + (showEmail ? 1 : 0) + (showPhone ? 1 : 0)}
+                className="py-8 text-center text-muted-foreground"
+              >
+                No visible students found.
               </TableCell>
             </TableRow>
           ) : (
-            students?.map((s) => {
-              const dept = s.department as unknown as { code?: string; name?: string } | null;
-              return (
-                <TableRow key={s.id}>
-                  <TableCell className="font-mono text-xs">{s.registration_number}</TableCell>
-                  <TableCell className="font-medium">{s.full_name}</TableCell>
-                  <TableCell className="text-muted-foreground">{s.email}</TableCell>
-                  <TableCell>
-                    {dept?.code ? <Badge variant="secondary">{dept.code}</Badge> : "—"}
-                  </TableCell>
-                </TableRow>
-              );
-            })
+            rows.map((s) => (
+              <TableRow key={s.id}>
+                <TableCell className="font-mono text-xs">{s.registration_number}</TableCell>
+                <TableCell className="font-medium">{s.full_name}</TableCell>
+                {showEmail && (
+                  <TableCell className="text-muted-foreground">{s.email ?? "—"}</TableCell>
+                )}
+                {showPhone && (
+                  <TableCell className="text-muted-foreground">{s.phone ?? "—"}</TableCell>
+                )}
+                <TableCell>
+                  {s.department_code ? <Badge variant="secondary">{s.department_code}</Badge> : "—"}
+                </TableCell>
+              </TableRow>
+            ))
           )}
         </TableBody>
       </Table>

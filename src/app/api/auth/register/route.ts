@@ -6,6 +6,26 @@ import { studentRegistrationSchema } from "@/lib/validations/schemas";
 const NEUTRAL_CONFIRMATION_MESSAGE =
   "If this email is eligible, a confirmation link has been sent. Please check your inbox.";
 
+function resolveCanonicalOrigin(requestUrl: string): string {
+  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      const isHttps = parsed.protocol === "https:";
+      const isLocalHttp =
+        parsed.protocol === "http:" &&
+        (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+      if ((isHttps || isLocalHttp) && !parsed.username && !parsed.password) {
+        return parsed.origin;
+      }
+      console.warn("[auth/register] Ignoring invalid NEXT_PUBLIC_SITE_URL protocol/credentials.");
+    } catch {
+      console.warn("[auth/register] Invalid NEXT_PUBLIC_SITE_URL format, falling back to request origin.");
+    }
+  }
+  return new URL(requestUrl).origin;
+}
+
 export async function POST(request: Request) {
   let rawBody: unknown;
   try {
@@ -51,7 +71,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const origin = new URL(request.url).origin;
+  const origin = resolveCanonicalOrigin(request.url);
   const supabase = await createClient();
   const { data, error: signUpError } = await supabase.auth.signUp({
     email,

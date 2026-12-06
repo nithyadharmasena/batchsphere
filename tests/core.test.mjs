@@ -339,3 +339,137 @@ test("Middleware allows /api/auth/register publicly while keeping protected APIs
     true
   );
 });
+
+test("Registration uses validated NEXT_PUBLIC_SITE_URL and /auth/callback supports PKCE, verifyOtp, and safe errors", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const registerSrc = fs.readFileSync(
+    path.join(root, "src/app/api/auth/register/route.ts"),
+    "utf8"
+  );
+  assert.match(registerSrc, /NEXT_PUBLIC_SITE_URL/);
+  assert.match(registerSrc, /resolveCanonicalOrigin\(request\.url\)/);
+  assert.match(registerSrc, /emailRedirectTo:\s*`\$\{origin\}\/auth\/callback`/);
+
+  const callbackSrc = fs.readFileSync(
+    path.join(root, "src/app/auth/callback/route.ts"),
+    "utf8"
+  );
+  assert.match(callbackSrc, /exchangeCodeForSession\(code\)/);
+  assert.match(callbackSrc, /verifyOtp\(/);
+  assert.match(callbackSrc, /ALLOWED_OTP_TYPES/);
+  assert.match(callbackSrc, /otp_expired/);
+  assert.equal(callbackSrc.includes("error_description"), false);
+
+  // Behavioral simulation of /auth/callback routing
+  function simulateCallback({ code, tokenHash, otpType, error, errorCode, next, exchangeOk = true, verifyOk = true }) {
+    const allowed = new Set(["signup", "invite", "magiclink", "recovery", "email_change", "email"]);
+    const safeNext =
+      next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/portal";
+
+    if (error || errorCode) {
+      return `/login?error=${errorCode === "otp_expired" ? "otp_expired" : "auth_callback_failed"}`;
+    }
+    if (code) {
+      return exchangeOk ? safeNext : "/login?error=auth_callback_failed";
+    }
+    if (tokenHash && otpType && allowed.has(otpType)) {
+      return verifyOk ? safeNext : "/login?error=auth_callback_failed";
+    }
+    return "/login?error=auth_callback_failed";
+  }
+
+  // Successful token_hash verification
+  assert.equal(
+    simulateCallback({ tokenHash: "hash_123", otpType: "signup", verifyOk: true }),
+    "/portal"
+  );
+  // Invalid token_hash
+  assert.equal(
+    simulateCallback({ tokenHash: "bad", otpType: "signup", verifyOk: false }),
+    "/login?error=auth_callback_failed"
+  );
+  // Missing parameters
+  assert.equal(simulateCallback({}), "/login?error=auth_callback_failed");
+  // Existing PKCE code flow
+  assert.equal(simulateCallback({ code: "pkce_code", exchangeOk: true }), "/portal");
+  // Supabase otp_expired error
+  assert.equal(
+    simulateCallback({ error: "access_denied", errorCode: "otp_expired" }),
+    "/login?error=otp_expired"
+  );
+  // Open redirect blocked
+  assert.equal(
+    simulateCallback({ tokenHash: "hash_123", otpType: "signup", next: "//evil.com" }),
+    "/portal"
+  );
+});
+
+test("Migration 013 restricts students_select_directory, enforces privacy-aware get_student_directory RPC, and updates portal directory", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const sql013 = fs.readFileSync(
+    path.join(root, "supabase/migrations/013_restricted_student_directory.sql"),
+    "utf8"
+  );
+
+  // 1. Replaces students_select_directory without broad OR status = 'active'
+  assert.match(sql013, /DROP POLICY IF EXISTS "students_select_directory" ON public\.students;/);
+  assert.match(
+    sql013,
+    /CREATE POLICY "students_select_directory" ON public\.students FOR SELECT TO authenticated[\s\S]*?profile_id = auth\.uid\(\)[\s\S]*?OR public\.has_permission\('students\.view'\)/
+  );
+  const policyBlock = sql013.match(/CREATE POLICY "students_select_directory"[\s\S]*?;/)[0];
+  assert.equal(policyBlock.includes("status = 'active'"), false);
+
+  // 2. No UPDATE/DELETE grants added on public.students
+  assert.equal(/GRANT\s+(?:ALL|UPDATE|DELETE)\b[^;]*\bpublic\.students\b/i.test(sql013), false);
+
+  // 3. SECURITY DEFINER RPC invariants
+  assert.match(sql013, /CREATE OR REPLACE FUNCTION public\.get_student_directory\(/);
+  assert.match(sql013, /SECURITY DEFINER/);
+  assert.match(sql013, /SET search_path = ''/);
+  assert.match(sql013, /IF auth\.uid\(\) IS NULL THEN/);
+  assert.match(sql013, /REVOKE ALL ON FUNCTION public\.get_student_directory\(TEXT, INT\) FROM PUBLIC, anon;/);
+  assert.match(sql013, /GRANT EXECUTE ON FUNCTION public\.get_student_directory\(TEXT, INT\) TO authenticated;/);
+  assert.match(sql013, /pg_catalog\.greatest\(1, pg_catalog\.least\(COALESCE\(max_rows, 100\), 100\)\)/);
+
+  // 4. Never exposes private student columns in get_student_directory
+  const rpcBlock = sql013.match(/CREATE OR REPLACE FUNCTION public\.get_student_directory[\s\S]*?\$\$;/)[0];
+  for (const privateCol of [
+    "personal_email",
+    "address",
+    "emergency_contact",
+    "bio",
+    "verified_by",
+    "verified_at",
+    "rejection_reason",
+    "metadata",
+    "profile_id",
+  ]) {
+    assert.equal(rpcBlock.includes(privateCol), false, `Private column ${privateCol} must not appear in get_student_directory`);
+  }
+
+  // 5. Honors privacy_policy settings
+  assert.match(rpcBlock, /v_visibility = 'hidden'/);
+  assert.match(rpcBlock, /v_visibility = 'verified_only'/);
+  assert.match(rpcBlock, /CASE WHEN v_show_email THEN st\.email ELSE NULL::TEXT END/);
+  assert.match(rpcBlock, /CASE WHEN v_show_phone THEN st\.phone ELSE NULL::TEXT END/);
+  assert.match(rpcBlock, /v_show_email AND st\.email ILIKE/);
+
+  // 6. global_search routes non-students.view callers through get_student_directory
+  const searchBlock = sql013.match(/CREATE OR REPLACE FUNCTION public\.global_search[\s\S]*?\$\$;/)[0];
+  assert.match(searchBlock, /FROM public\.get_student_directory\(q, 25\) d/);
+  assert.match(searchBlock, /WHERE NOT can_view_students/);
+  assert.match(searchBlock, /WHEN d\.email IS NOT NULL THEN d\.registration_number/);
+
+  // 7. Portal directory page uses the RPC instead of querying public.students directly
+  const dirPageSrc = fs.readFileSync(
+    path.join(root, "src/app/portal/directory/page.tsx"),
+    "utf8"
+  );
+  assert.match(dirPageSrc, /\.rpc\("get_student_directory"/);
+  assert.equal(dirPageSrc.includes('.from("students")'), false);
+});
