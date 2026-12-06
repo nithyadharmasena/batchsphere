@@ -1,6 +1,7 @@
 import type {
   GlobalSearchResult,
   GradeRule,
+  RoleSlug,
   StudentStatus,
   VerificationStatus,
 } from "./database";
@@ -845,6 +846,8 @@ export type Database = {
           title: string;
           description: string;
           is_anonymous: boolean;
+          allow_response_editing: boolean;
+          editable_by_roles: RoleSlug[];
           status: string;
           closes_at: string | null;
           created_by: string | null;
@@ -856,6 +859,8 @@ export type Database = {
           title: string;
           description?: string;
           is_anonymous?: boolean;
+          allow_response_editing?: boolean;
+          editable_by_roles?: RoleSlug[];
           status?: string;
           closes_at?: string | null;
           created_by?: string | null;
@@ -867,6 +872,8 @@ export type Database = {
           title?: string;
           description?: string;
           is_anonymous?: boolean;
+          allow_response_editing?: boolean;
+          editable_by_roles?: RoleSlug[];
           status?: string;
           closes_at?: string | null;
           created_by?: string | null;
@@ -921,6 +928,7 @@ export type Database = {
           respondent_id: string | null;
           answer: Json;
           submitted_at: string;
+          updated_at: string;
         };
         Insert: {
           id?: string;
@@ -929,6 +937,7 @@ export type Database = {
           respondent_id?: string | null;
           answer: Json;
           submitted_at?: string;
+          updated_at?: string;
         };
         Update: {
           id?: string;
@@ -937,6 +946,7 @@ export type Database = {
           respondent_id?: string | null;
           answer?: Json;
           submitted_at?: string;
+          updated_at?: string;
         };
         Relationships: [
           {
@@ -1439,6 +1449,12 @@ export type Database = {
           max_results?: number;
         };
         Returns: GlobalSearchResult[];
+      };
+      has_any_role: {
+        Args: {
+          allowed_roles: string[];
+        };
+        Returns: boolean;
       };
       has_permission: {
         Args: {

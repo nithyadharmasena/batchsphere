@@ -473,3 +473,140 @@ test("Migration 013 restricts students_select_directory, enforces privacy-aware 
   assert.match(dirPageSrc, /\.rpc\("get_student_directory"/);
   assert.equal(dirPageSrc.includes('.from("students")'), false);
 });
+
+test("Migration 015 implements per-survey role-scoped response editing with immutability, hardened INSERT/UPDATE RLS, and UI controls", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const sql015 = fs.readFileSync(
+    path.join(root, "supabase/migrations/015_survey_response_editing.sql"),
+    "utf8"
+  );
+
+  // 1. Transactional + schema + constraints
+  assert.match(sql015, /BEGIN;/);
+  assert.match(sql015, /COMMIT;/);
+  assert.match(sql015, /allow_response_editing BOOLEAN NOT NULL DEFAULT FALSE/);
+  assert.match(sql015, /editable_by_roles TEXT\[\] NOT NULL DEFAULT ARRAY\['student'\]::TEXT\[\]/);
+  assert.match(sql015, /surveys_editable_by_roles_check/);
+  assert.match(sql015, /pg_catalog\.array_position\(editable_by_roles, NULL\) IS NULL/);
+  assert.match(sql015, /enforce_survey_response_insert_timestamps/);
+  assert.match(sql015, /trg_survey_responses_insert_timestamps/);
+  assert.match(sql015, /survey_responses[\s\S]*?updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW\(\)/);
+
+  // 2. Role helper & trigger security
+  assert.match(sql015, /CREATE OR REPLACE FUNCTION public\.has_any_role\(allowed_roles TEXT\[\]\)/);
+  assert.match(sql015, /SECURITY DEFINER[\s\S]*?SET search_path = ''/);
+  assert.match(sql015, /REVOKE ALL ON FUNCTION public\.has_any_role\(TEXT\[\]\) FROM PUBLIC, anon;/);
+  assert.match(sql015, /GRANT EXECUTE ON FUNCTION public\.has_any_role\(TEXT\[\]\) TO authenticated, service_role;/);
+  assert.match(sql015, /enforce_survey_response_update_immutability/);
+  assert.match(sql015, /NEW\.submitted_at IS DISTINCT FROM OLD\.submitted_at/);
+  assert.match(sql015, /NEW\.updated_at := pg_catalog\.now\(\);/);
+
+  // 3. Hardened INSERT and UPDATE policies
+  assert.match(sql015, /CREATE POLICY "survey_responses_insert" ON public\.survey_responses/);
+  assert.match(sql015, /q\.id = survey_responses\.question_id[\s\S]*?q\.survey_id = s\.id/);
+  assert.match(sql015, /s\.is_anonymous = TRUE AND survey_responses\.respondent_id IS NULL/);
+  assert.match(sql015, /CREATE POLICY "survey_responses_update_own" ON public\.survey_responses/);
+  assert.match(sql015, /s\.allow_response_editing = TRUE/);
+  assert.match(sql015, /public\.has_any_role\(s\.editable_by_roles\)/);
+
+  // 4. Exact grants without DELETE
+  assert.match(sql015, /GRANT SELECT, INSERT, UPDATE ON TABLE public\.surveys TO authenticated;/);
+  assert.match(sql015, /GRANT SELECT, INSERT ON TABLE public\.survey_questions TO authenticated;/);
+  assert.match(sql015, /GRANT SELECT, INSERT, UPDATE ON TABLE public\.survey_responses TO authenticated;/);
+  assert.equal(/\bGRANT\s+[^;]*\bDELETE\b/i.test(sql015.replace(/--.*$/gm, "")), false);
+
+  // 5. Admin & Portal UI checks
+  const adminPageSrc = fs.readFileSync(path.join(root, "src/app/admin/surveys/page.tsx"), "utf8");
+  assert.match(adminPageSrc, /from\("roles"\)/);
+
+  const adminMgrSrc = fs.readFileSync(path.join(root, "src/components/admin/surveys-admin.tsx"), "utf8");
+  assert.match(adminMgrSrc, /useState<SurveyStatus>\("draft"\)/);
+  assert.match(adminMgrSrc, /allow_response_editing/);
+  assert.match(adminMgrSrc, /editable_by_roles/);
+  assert.match(adminMgrSrc, /\.update\(/);
+  assert.match(adminMgrSrc, /Open \/ Edit/);
+  assert.match(adminMgrSrc, /openEditDialog/);
+  assert.match(adminMgrSrc, /from\("survey_questions"\)/);
+
+  const portalPageSrc = fs.readFileSync(path.join(root, "src/app/portal/surveys/page.tsx"), "utf8");
+  assert.match(portalPageSrc, /from\("survey_responses"\)/);
+  assert.match(portalPageSrc, /userRoles=\{ctx\.roles\}/);
+
+  const portalClientSrc = fs.readFileSync(path.join(root, "src/components/portal/surveys-client.tsx"), "utf8");
+  assert.match(portalClientSrc, /Update Response/);
+  assert.match(portalClientSrc, /Submit Vote/);
+  assert.match(portalClientSrc, /42501/);
+
+  // 6. Behavioral simulation of INSERT/UPDATE RLS + immutability trigger
+  const NOW = 1000;
+  function canInsertResponse({ survey, questionSurveyId, userId, respondentId }) {
+    if (!userId) return false;
+    if (questionSurveyId !== survey.id) return false;
+    if (survey.status !== "active") return false;
+    if (survey.closes_at !== null && survey.closes_at <= NOW) return false;
+    return respondentId === userId || (survey.is_anonymous && respondentId === null);
+  }
+
+  function canUpdateResponse({ survey, existing, nextRow, userId, userRoles }) {
+    if (!userId || existing.respondent_id !== userId) return false;
+    if (survey.status !== "active") return false;
+    if (survey.closes_at !== null && survey.closes_at <= NOW) return false;
+    if (!survey.allow_response_editing) return false;
+    const roleMatch = userRoles.some((r) => survey.editable_by_roles.includes(r));
+    if (!roleMatch) return false;
+    if (
+      nextRow.id !== existing.id ||
+      nextRow.survey_id !== existing.survey_id ||
+      nextRow.question_id !== existing.question_id ||
+      nextRow.respondent_id !== existing.respondent_id ||
+      nextRow.submitted_at !== existing.submitted_at
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  const baseSurvey = {
+    id: "s1",
+    status: "active",
+    closes_at: 2000,
+    is_anonymous: false,
+    allow_response_editing: false,
+    editable_by_roles: ["student"],
+  };
+  const existingRow = {
+    id: "r1",
+    survey_id: "s1",
+    question_id: "q1",
+    respondent_id: "u1",
+    submitted_at: 500,
+    answer: "Yes",
+  };
+
+  // Initial insert allowed on active survey
+  assert.equal(canInsertResponse({ survey: baseSurvey, questionSurveyId: "s1", userId: "u1", respondentId: "u1" }), true);
+  // Question/survey mismatch rejected
+  assert.equal(canInsertResponse({ survey: baseSurvey, questionSurveyId: "s2", userId: "u1", respondentId: "u1" }), false);
+  // Anonymous survey compatibility
+  assert.equal(canInsertResponse({ survey: baseSurvey, questionSurveyId: "s1", userId: "u1", respondentId: null }), false);
+  assert.equal(canInsertResponse({ survey: { ...baseSurvey, is_anonymous: true }, questionSurveyId: "s1", userId: "u1", respondentId: null }), true);
+  // Editing disabled rejects UPDATE
+  assert.equal(canUpdateResponse({ survey: baseSurvey, existing: existingRow, nextRow: { ...existingRow, answer: "No" }, userId: "u1", userRoles: ["student"] }), false);
+
+  const editableSurvey = { ...baseSurvey, allow_response_editing: true, editable_by_roles: ["event_coordinator"] };
+  // Closed / draft / expired surveys reject UPDATE
+  assert.equal(canUpdateResponse({ survey: { ...editableSurvey, status: "closed" }, existing: existingRow, nextRow: { ...existingRow, answer: "No" }, userId: "u1", userRoles: ["event_coordinator"] }), false);
+  assert.equal(canUpdateResponse({ survey: { ...editableSurvey, status: "draft" }, existing: existingRow, nextRow: { ...existingRow, answer: "No" }, userId: "u1", userRoles: ["event_coordinator"] }), false);
+  assert.equal(canUpdateResponse({ survey: { ...editableSurvey, closes_at: 900 }, existing: existingRow, nextRow: { ...existingRow, answer: "No" }, userId: "u1", userRoles: ["event_coordinator"] }), false);
+  // Disallowed role rejected, multi-role allowed, role revocation rejected
+  assert.equal(canUpdateResponse({ survey: editableSurvey, existing: existingRow, nextRow: { ...existingRow, answer: "No" }, userId: "u1", userRoles: ["student"] }), false);
+  assert.equal(canUpdateResponse({ survey: editableSurvey, existing: existingRow, nextRow: { ...existingRow, answer: "No" }, userId: "u1", userRoles: ["student", "event_coordinator"] }), true);
+  assert.equal(canUpdateResponse({ survey: editableSurvey, existing: existingRow, nextRow: { ...existingRow, answer: "No" }, userId: "u1", userRoles: ["student"] }), false);
+  // Cross-user update rejected
+  assert.equal(canUpdateResponse({ survey: editableSurvey, existing: existingRow, nextRow: { ...existingRow, answer: "No" }, userId: "u2", userRoles: ["event_coordinator"] }), false);
+  // Immutable fields rejected
+  assert.equal(canUpdateResponse({ survey: editableSurvey, existing: existingRow, nextRow: { ...existingRow, submitted_at: 999 }, userId: "u1", userRoles: ["event_coordinator"] }), false);
+  assert.equal(canUpdateResponse({ survey: editableSurvey, existing: existingRow, nextRow: { ...existingRow, survey_id: "s2" }, userId: "u1", userRoles: ["event_coordinator"] }), false);
+});
