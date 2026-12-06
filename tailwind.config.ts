@@ -47,11 +47,20 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        aurora: {
+          violet: "hsl(var(--aurora-violet))",
+          blue: "hsl(var(--aurora-blue))",
+          cyan: "hsl(var(--aurora-cyan))",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
+      },
+      boxShadow: {
+        glass: "var(--shadow-glass)",
+        elevated: "var(--shadow-elevated)",
       },
     },
   },

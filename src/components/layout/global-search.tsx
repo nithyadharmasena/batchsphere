@@ -82,7 +82,7 @@ export function GlobalSearchDialog({ appName = "BatchSphere" }: { appName?: stri
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex h-9 w-full max-w-xs items-center justify-between rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:bg-muted/70"
+        className="flex h-9 w-full max-w-xs items-center justify-between rounded-md border border-border/70 bg-background/50 px-3 text-sm text-muted-foreground transition-colors hover:border-aurora-violet/40 hover:bg-accent/60 hover:text-foreground aurora-ring"
       >
         <span className="flex items-center gap-2">
           <Search className="h-3.5 w-3.5" />
@@ -94,7 +94,7 @@ export function GlobalSearchDialog({ appName = "BatchSphere" }: { appName?: stri
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-xl gap-0 overflow-hidden p-0">
+        <DialogContent className="glass-elevated max-w-xl gap-0 overflow-hidden border p-0 shadow-elevated">
           <div className="flex items-center border-b px-3">
             <Search className="mr-2 h-4 w-4 shrink-0 text-muted-foreground" />
             <input
