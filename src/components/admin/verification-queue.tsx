@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Check, X } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -25,24 +24,27 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
   const handleDecision = async (studentId: string, approve: boolean) => {
     setBusyId(studentId);
     try {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("students")
-        .update({
-          verification_status: approve ? "verified" : "rejected",
-          status: approve ? "active" : "pending_verification",
-          verified_at: approve ? new Date().toISOString() : null,
-        })
-        .eq("id", studentId);
+      const res = await fetch(`/api/admin/verification/${studentId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision: approve ? "approve" : "reject" }),
+      });
 
-      if (error) {
-        toast.error(error.message);
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        toast.error(body.error ?? "Failed to update verification status");
         return;
       }
 
       setItems((prev) => prev.filter((s) => s.id !== studentId));
       toast.success(approve ? "Student verified & activated" : "Verification rejected");
       router.refresh();
+    } catch {
+      toast.error("Network error while updating verification status");
     } finally {
       setBusyId(null);
     }

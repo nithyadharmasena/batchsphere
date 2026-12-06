@@ -1,0 +1,211 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { studentRegistrationSchema } from "@/lib/validations/schemas";
+
+const NEUTRAL_CONFIRMATION_MESSAGE =
+  "If this email is eligible, a confirmation link has been sent. Please check your inbox.";
+
+export async function POST(request: Request) {
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const parsed = studentRegistrationSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    const flat = parsed.error.flatten();
+    const firstFieldError = Object.values(flat.fieldErrors).flat()[0];
+    return NextResponse.json(
+      { error: firstFieldError ?? "Please check your registration details." },
+      { status: 400 }
+    );
+  }
+
+  const { fullName, registrationNumber, email, password } = parsed.data;
+  const admin = createAdminClient();
+
+  const { data: existingByReg, error: regCheckError } = await admin
+    .from("students")
+    .select("id, email, profile_id")
+    .eq("registration_number", registrationNumber)
+    .maybeSingle();
+
+  if (regCheckError) {
+    console.error("[auth/register] Registration number check failed:", regCheckError.message);
+    return NextResponse.json(
+      { error: "Unable to process registration right now." },
+      { status: 500 }
+    );
+  }
+
+  if (
+    existingByReg &&
+    (existingByReg.profile_id !== null || existingByReg.email.toLowerCase() !== email)
+  ) {
+    return NextResponse.json(
+      { error: "This registration number is already registered." },
+      { status: 409 }
+    );
+  }
+
+  const origin = new URL(request.url).origin;
+  const supabase = await createClient();
+  const { data, error: signUpError } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: {
+        full_name: fullName,
+        registration_number: registrationNumber,
+      },
+      emailRedirectTo: `${origin}/auth/callback`,
+    },
+  });
+
+  if (signUpError) {
+    return NextResponse.json({ error: signUpError.message }, { status: 400 });
+  }
+
+  // With Confirm Email enabled, Supabase returns identities: [] for an existing email.
+  // Return the same neutral response without touching public.students or deleting the existing user.
+  if (!data.user || (data.user.identities?.length ?? 0) === 0) {
+    return NextResponse.json({
+      ok: true,
+      message: NEUTRAL_CONFIRMATION_MESSAGE,
+    });
+  }
+
+  const newUserId = data.user.id;
+  let createdStudentId: string | null = null;
+
+  try {
+    const { data: existingByEmail, error: emailLookupError } = await admin
+      .from("students")
+      .select("id, profile_id, status, verification_status")
+      .eq("email", email)
+      .maybeSingle();
+
+    if (emailLookupError) {
+      throw emailLookupError;
+    }
+
+    if (existingByEmail) {
+      if (existingByEmail.profile_id === newUserId) {
+        // Already linked atomically by handle_new_user(); preserve pre-imported statuses.
+      } else if (existingByEmail.profile_id === null) {
+        const { data: linkedRow, error: linkError } = await admin
+          .from("students")
+          .update({ profile_id: newUserId })
+          .eq("id", existingByEmail.id)
+          .is("profile_id", null)
+          .select("id")
+          .maybeSingle();
+
+        if (linkError) {
+          throw linkError;
+        }
+        if (!linkedRow) {
+          const conflictErr = new Error("Student record was linked concurrently.") as Error & {
+            code?: string;
+          };
+          conflictErr.code = "23505";
+          throw conflictErr;
+        }
+      } else {
+        const conflictErr = new Error("Student record belongs to another user.") as Error & {
+          code?: string;
+        };
+        conflictErr.code = "23505";
+        throw conflictErr;
+      }
+    } else {
+      const { data: insertedStudent, error: insertError } = await admin
+        .from("students")
+        .insert({
+          profile_id: newUserId,
+          registration_number: registrationNumber,
+          full_name: fullName,
+          email,
+          status: "pending_verification",
+          verification_status: "pending",
+        })
+        .select("id")
+        .single();
+
+      if (insertError) {
+        throw insertError;
+      }
+
+      createdStudentId = insertedStudent.id;
+    }
+
+    return NextResponse.json(
+      {
+        ok: true,
+        message: NEUTRAL_CONFIRMATION_MESSAGE,
+      },
+      { status: 201 }
+    );
+  } catch (err) {
+    if (createdStudentId) {
+      try {
+        const { error: cleanupStudentErr } = await admin
+          .from("students")
+          .delete()
+          .eq("id", createdStudentId)
+          .eq("profile_id", newUserId);
+
+        if (cleanupStudentErr) {
+          console.error(
+            "[auth/register] Failed to clean up created student row:",
+            createdStudentId,
+            cleanupStudentErr.message
+          );
+        }
+      } catch (cleanupErr) {
+        console.error(
+          "[auth/register] Unexpected error cleaning up created student row:",
+          createdStudentId,
+          cleanupErr instanceof Error ? cleanupErr.message : "Unknown error"
+        );
+      }
+    }
+
+    try {
+      const { error: deleteUserErr } = await admin.auth.admin.deleteUser(newUserId);
+      if (deleteUserErr) {
+        console.error(
+          "[auth/register] Failed to roll back Auth user:",
+          newUserId,
+          deleteUserErr.message
+        );
+      }
+    } catch (rollbackErr) {
+      console.error(
+        "[auth/register] Unexpected error rolling back Auth user:",
+        newUserId,
+        rollbackErr instanceof Error ? rollbackErr.message : "Unknown error"
+      );
+    }
+
+    const pgCode = (err as { code?: string } | null)?.code;
+    if (pgCode === "23505") {
+      return NextResponse.json(
+        { error: "This registration number is already registered." },
+        { status: 409 }
+      );
+    }
+
+    console.error(
+      "[auth/register] Post-signup provisioning failed:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
+    return NextResponse.json(
+      { error: "Registration could not be completed. Please try again." },
+      { status: 500 }
+    );
+  }
+}

@@ -4,7 +4,6 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,43 +14,46 @@ export function RegisterForm({ appName = "BatchSphere" }: { appName?: string }) 
   const [regNumber, setRegNumber] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
+  const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMessage(null);
     setLoading(true);
     try {
-      const supabase = createClient();
-      const { data, error } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: { full_name: fullName, registration_number: regNumber },
-          emailRedirectTo: `${window.location.origin}/auth/callback`,
-        },
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName,
+          registrationNumber: regNumber,
+          email,
+          password,
+        }),
       });
 
-      if (error) {
-        toast.error(error.message);
+      const body = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        message?: string;
+        error?: string;
+      };
+
+      if (!res.ok) {
+        const msg = body.error ?? "Unable to create account. Please try again.";
+        setErrorMessage(msg);
+        toast.error(msg);
         return;
       }
 
-      if (data.user) {
-        await supabase.from("students").upsert(
-          {
-            profile_id: data.user.id,
-            registration_number: regNumber.trim().toUpperCase(),
-            full_name: fullName.trim(),
-            email: email.trim().toLowerCase(),
-            status: "pending_verification",
-            verification_status: "pending",
-          },
-          { onConflict: "email" }
-        );
-      }
-
-      toast.success("Account created! Please check your email or sign in.");
+      toast.success(
+        body.message ?? "If this email is eligible, a confirmation link has been sent. Please check your inbox."
+      );
       router.push("/login");
+    } catch {
+      const msg = "Network error while creating your account. Please try again.";
+      setErrorMessage(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -66,6 +68,14 @@ export function RegisterForm({ appName = "BatchSphere" }: { appName?: string }) 
         </CardHeader>
         <CardContent>
           <form onSubmit={handleRegister} className="space-y-3">
+            {errorMessage && (
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                {errorMessage}
+              </div>
+            )}
             <div className="space-y-1">
               <label className="text-xs font-medium">Full Name</label>
               <Input

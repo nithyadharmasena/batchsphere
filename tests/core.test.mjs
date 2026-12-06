@@ -111,3 +111,138 @@ test("Browser Supabase files never reference SUPABASE_SERVICE_ROLE_KEY", () => {
   assert.equal(clientSrc.includes("SUPABASE_SERVICE_ROLE_KEY"), false);
   assert.equal(configSrc.includes("SUPABASE_SERVICE_ROLE_KEY"), false);
 });
+
+test("Migration 010 grants only SELECT on public.departments to authenticated and preserves RLS", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const sql010 = fs.readFileSync(
+    path.join(root, "supabase/migrations/010_departments_select_grant.sql"),
+    "utf8"
+  );
+  assert.equal(sql010.trim(), "GRANT SELECT ON TABLE public.departments TO authenticated;");
+  assert.equal(/\b(ALL|INSERT|UPDATE|DELETE|TRUNCATE)\b/i.test(sql010), false);
+  assert.equal(/\b(anon|PUBLIC)\b/.test(sql010), false);
+  assert.equal(/(?:TO|FROM)\s+[^;]*\b(anon|PUBLIC)\b/i.test(sql010), false);
+
+  const rlsSql = fs.readFileSync(
+    path.join(root, "supabase/migrations/002_rls_policies.sql"),
+    "utf8"
+  );
+  assert.match(
+    rlsSql,
+    /CREATE POLICY "departments_select_authenticated" ON public\.departments FOR SELECT TO authenticated USING \(true\);/
+  );
+  assert.match(
+    rlsSql,
+    /CREATE POLICY "departments_manage" ON public\.departments FOR ALL TO authenticated[\s\S]*?public\.has_permission\('academics\.manage'\)/
+  );
+});
+
+test("Migration 011 grants only INSERT on public.students to authenticated and preserves RLS", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const sql011 = fs.readFileSync(
+    path.join(root, "supabase/migrations/011_students_insert_grant.sql"),
+    "utf8"
+  );
+  assert.equal(sql011.trim(), "GRANT INSERT ON TABLE public.students TO authenticated;");
+  assert.equal(/\b(ALL|SELECT|UPDATE|DELETE|TRUNCATE)\b/i.test(sql011), false);
+  assert.equal(/\b(anon|PUBLIC)\b/.test(sql011), false);
+  assert.equal(/(?:TO|FROM)\s+[^;]*\b(anon|PUBLIC)\b/i.test(sql011), false);
+
+  const sql007 = fs.readFileSync(
+    path.join(root, "supabase/migrations/007_authenticated_auth_select_grants.sql"),
+    "utf8"
+  );
+  assert.match(sql007, /GRANT SELECT ON TABLE[\s\S]*?public\.students[\s\S]*?TO authenticated;/);
+
+  const rlsSql = fs.readFileSync(
+    path.join(root, "supabase/migrations/002_rls_policies.sql"),
+    "utf8"
+  );
+  assert.match(
+    rlsSql,
+    /CREATE POLICY "students_insert_admin" ON public\.students FOR INSERT TO authenticated[\s\S]*?WITH CHECK \(public\.has_permission\('students\.create'\) OR profile_id = auth\.uid\(\)\);/
+  );
+});
+
+test("No migration grants UPDATE or ALL on public.students to authenticated, anon, or PUBLIC", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+  const migrationsDir = path.join(root, "supabase/migrations");
+  const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith(".sql"));
+
+  for (const file of files) {
+    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf8");
+    assert.equal(
+      /GRANT\s+(?:ALL|UPDATE)\b[^;]*\bpublic\.students\b/i.test(sql),
+      false,
+      `Unexpected UPDATE/ALL grant on public.students in ${file}`
+    );
+  }
+});
+
+test("POST /api/auth/register handles Email Confirmation, pre-imported linking states, neutral duplicates, and rollback", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const routeSrc = fs.readFileSync(
+    path.join(root, "src/app/api/auth/register/route.ts"),
+    "utf8"
+  );
+  assert.match(routeSrc, /studentRegistrationSchema\.safeParse/);
+  assert.match(routeSrc, /createAdminClient\(\)/);
+  assert.match(routeSrc, /supabase\.auth\.signUp/);
+  // Neutral duplicate-email response when Confirm Email returns identities: []
+  assert.match(routeSrc, /data\.user\.identities\?\.length \?\? 0\) === 0/);
+  assert.match(routeSrc, /NEUTRAL_CONFIRMATION_MESSAGE/);
+  // All three pre-imported profile_id states handled
+  assert.match(routeSrc, /existingByEmail\.profile_id === newUserId/);
+  assert.match(routeSrc, /existingByEmail\.profile_id === null/);
+  assert.match(routeSrc, /\.is\("profile_id", null\)/);
+  // Tracks createdStudentId so pre-imported rows are never deleted on rollback
+  assert.match(routeSrc, /let createdStudentId: string \| null = null;/);
+  assert.match(routeSrc, /if \(createdStudentId\)/);
+  assert.match(routeSrc, /admin\.auth\.admin\.deleteUser\(newUserId\)/);
+  assert.match(routeSrc, /\[auth\/register\] Failed to roll back Auth user:/);
+
+  const formSrc = fs.readFileSync(
+    path.join(root, "src/components/auth/register-form.tsx"),
+    "utf8"
+  );
+  assert.match(formSrc, /fetch\(["']\/api\/auth\/register["']/);
+  assert.equal(formSrc.includes("@/lib/supabase/client"), false);
+  assert.equal(formSrc.includes("@/lib/supabase/admin"), false);
+  assert.equal(formSrc.includes(".from(\"students\")"), false);
+  assert.match(formSrc, /role="alert"/);
+});
+
+test("POST /api/admin/verification/[studentId] enforces students.verify, allowlists fields, and VerificationQueue uses it", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const verifyRouteSrc = fs.readFileSync(
+    path.join(root, "src/app/api/admin/verification/[studentId]/route.ts"),
+    "utf8"
+  );
+  assert.match(verifyRouteSrc, /getAuthContext\(\)/);
+  assert.match(verifyRouteSrc, /status:\s*401/);
+  assert.match(verifyRouteSrc, /hasPermission\(ctx,\s*["']students\.verify["']\)/);
+  assert.match(verifyRouteSrc, /status:\s*403/);
+  assert.match(verifyRouteSrc, /verificationDecisionSchema\.safeParse/);
+  assert.match(verifyRouteSrc, /createAdminClient\(\)/);
+  assert.match(verifyRouteSrc, /verified_by:\s*ctx\.userId/);
+  assert.match(verifyRouteSrc, /\.in\("verification_status",\s*\["pending",\s*"unverified"\]\)/);
+  assert.match(verifyRouteSrc, /recordAuditLog/);
+
+  const queueSrc = fs.readFileSync(
+    path.join(root, "src/components/admin/verification-queue.tsx"),
+    "utf8"
+  );
+  assert.match(queueSrc, /fetch\(`\/api\/admin\/verification\/\$\{studentId\}`/);
+  assert.equal(queueSrc.includes("@/lib/supabase/client"), false);
+  assert.equal(queueSrc.includes("@/lib/supabase/admin"), false);
+  assert.equal(queueSrc.includes(".from(\"students\")"), false);
+});

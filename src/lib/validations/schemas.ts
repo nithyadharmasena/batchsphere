@@ -228,3 +228,29 @@ export const systemSettingUpdateSchema = z.discriminatedUnion("key", [
     })
     .strict(),
 ]);
+
+export const studentRegistrationSchema = z
+  .object({
+    fullName: z.string().trim().min(2, "Full name must be at least 2 characters").max(160),
+    registrationNumber: z
+      .string()
+      .trim()
+      .min(2, "Registration number is required")
+      .max(40)
+      .transform((v) => v.toUpperCase()),
+    email: z
+      .string()
+      .trim()
+      .email("Valid university email is required")
+      .max(254)
+      .transform((v) => v.toLowerCase()),
+    password: z.string().min(8, "Password must be at least 8 characters").max(128),
+  })
+  .strict();
+
+export const verificationDecisionSchema = z
+  .object({
+    decision: z.enum(["approve", "reject"]),
+    rejectionReason: z.string().trim().max(500).optional(),
+  })
+  .strict();
