@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Database } from "@/types/supabase";
 import { getSupabasePublicConfig } from "@/lib/supabase/config";
 
-const PUBLIC_PATHS = new Set(["/login", "/register", "/auth/callback", "/api/health"]);
+const PUBLIC_PATHS = new Set(["/login", "/register", "/auth/callback", "/api/health", "/api/auth/register"]);
 
 export async function middleware(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });

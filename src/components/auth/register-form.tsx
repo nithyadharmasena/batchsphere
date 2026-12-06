@@ -33,21 +33,40 @@ export function RegisterForm({ appName = "BatchSphere" }: { appName?: string }) 
         }),
       });
 
-      const body = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        message?: string;
-        error?: string;
-      };
+      const contentType = res.headers.get("content-type") ?? "";
+      const isJson = contentType.toLowerCase().includes("application/json");
 
-      if (!res.ok) {
-        const msg = body.error ?? "Unable to create account. Please try again.";
+      if (res.redirected || !isJson) {
+        const msg = "Unable to complete registration right now. Please try again.";
+        setErrorMessage(msg);
+        toast.error(msg);
+        return;
+      }
+
+      let body: { ok?: boolean; message?: string; error?: string } | null = null;
+      try {
+        body = (await res.json()) as {
+          ok?: boolean;
+          message?: string;
+          error?: string;
+        };
+      } catch {
+        const msg = "Unable to complete registration right now. Please try again.";
+        setErrorMessage(msg);
+        toast.error(msg);
+        return;
+      }
+
+      if (!res.ok || body?.ok !== true) {
+        const msg = body?.error ?? "Unable to create account. Please try again.";
         setErrorMessage(msg);
         toast.error(msg);
         return;
       }
 
       toast.success(
-        body.message ?? "If this email is eligible, a confirmation link has been sent. Please check your inbox."
+        body.message ??
+          "If this email is eligible, a confirmation link has been sent. Please check your inbox."
       );
       router.push("/login");
     } catch {

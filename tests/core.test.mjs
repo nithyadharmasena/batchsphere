@@ -264,3 +264,78 @@ test("POST /api/admin/verification/[studentId] enforces students.verify, allowli
   assert.equal(queueSrc.includes("@/lib/supabase/admin"), false);
   assert.equal(queueSrc.includes(".from(\"students\")"), false);
 });
+
+test("Middleware allows /api/auth/register publicly while keeping protected APIs gated, and RegisterForm rejects redirects/HTML", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const middlewareSrc = fs.readFileSync(path.join(root, "src/middleware.ts"), "utf8");
+  const publicPathsMatch = middlewareSrc.match(/const PUBLIC_PATHS = new Set\((\[[\s\S]*?\])\);/);
+  assert.ok(publicPathsMatch, "PUBLIC_PATHS Set should exist in middleware.ts");
+
+  const publicPaths = JSON.parse(publicPathsMatch[1]);
+  assert.equal(publicPaths.includes("/api/auth/register"), true);
+  assert.equal(publicPaths.includes("/api/admin/settings"), false);
+  assert.equal(publicPaths.includes("/api/admin/verification"), false);
+  assert.equal(publicPaths.includes("/api/students/import"), false);
+  assert.equal(publicPaths.includes("/api/students/export"), false);
+  assert.equal(publicPaths.includes("/api/academics/allocate"), false);
+  assert.equal(publicPaths.includes("/api/search"), false);
+
+  const formSrc = fs.readFileSync(
+    path.join(root, "src/components/auth/register-form.tsx"),
+    "utf8"
+  );
+  assert.match(formSrc, /res\.redirected/);
+  assert.match(formSrc, /application\/json/);
+  assert.match(formSrc, /body\?\.ok !== true/);
+
+  // Behavioral response-handling check
+  function evaluateRegisterResponse({ ok, redirected, contentType, body }) {
+    const isJson = contentType.toLowerCase().includes("application/json");
+    if (redirected || !isJson || !body) return { success: false };
+    if (!ok || body.ok !== true) return { success: false };
+    return { success: true };
+  }
+
+  // Redirected /login HTML response must fail
+  assert.equal(
+    evaluateRegisterResponse({
+      ok: true,
+      redirected: true,
+      contentType: "text/html; charset=utf-8",
+      body: null,
+    }).success,
+    false
+  );
+  // Non-JSON HTML response without redirected flag must fail
+  assert.equal(
+    evaluateRegisterResponse({
+      ok: true,
+      redirected: false,
+      contentType: "text/html",
+      body: { ok: true },
+    }).success,
+    false
+  );
+  // JSON missing ok: true must fail
+  assert.equal(
+    evaluateRegisterResponse({
+      ok: true,
+      redirected: false,
+      contentType: "application/json",
+      body: { message: "Check your email" },
+    }).success,
+    false
+  );
+  // Valid JSON { ok: true } succeeds
+  assert.equal(
+    evaluateRegisterResponse({
+      ok: true,
+      redirected: false,
+      contentType: "application/json; charset=utf-8",
+      body: { ok: true, message: "If this email is eligible..." },
+    }).success,
+    true
+  );
+});
