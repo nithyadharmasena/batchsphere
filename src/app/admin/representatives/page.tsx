@@ -4,9 +4,16 @@ import { RepresentativesManager } from "@/components/admin/representatives-manag
 
 export default async function AdminRepresentativesPage() {
   const ctx = await requirePermission("roles.manage");
+  const isBatchOwner = ctx.roles.includes("batch_owner");
   const supabase = await createClient();
 
-  const [{ data: profiles }, { data: roles }, { data: assignments }] = await Promise.all([
+  const [
+    { data: profiles },
+    { data: roles },
+    { data: assignments },
+    { data: permissions },
+    { data: rolePermissions },
+  ] = await Promise.all([
     supabase.from("profiles").select("id, full_name, email").order("full_name"),
     supabase.from("roles").select("id, slug, name, description").order("hierarchy_level"),
     supabase
@@ -14,6 +21,12 @@ export default async function AdminRepresentativesPage() {
       .select(
         "id, profile:profiles!user_roles_profile_id_fkey(id, full_name, email), role:roles(id, slug, name)"
       ),
+    isBatchOwner
+      ? supabase.from("permissions").select("id, key, module, description").order("module")
+      : Promise.resolve({ data: [] }),
+    isBatchOwner
+      ? supabase.from("role_permissions").select("role_id, permission_id")
+      : Promise.resolve({ data: [] }),
   ]);
 
   return (
@@ -27,9 +40,12 @@ export default async function AdminRepresentativesPage() {
 
       <RepresentativesManager
         actorId={ctx.userId}
+        isBatchOwner={isBatchOwner}
         profiles={profiles ?? []}
         roles={roles ?? []}
         assignments={assignments ?? []}
+        permissions={permissions ?? []}
+        rolePermissions={rolePermissions ?? []}
       />
     </div>
   );

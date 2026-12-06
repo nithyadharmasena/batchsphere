@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Pencil, Plus, Save } from "lucide-react";
+import { BarChart3, Pencil, Plus, Save } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
@@ -61,10 +62,14 @@ function toggleRoleInList(list: RoleSlug[], role: RoleSlug, checked: boolean): R
 
 export function SurveysAdminManager({
   userId,
+  isBatchOwner = false,
+  canViewResponses = false,
   surveys,
   roles,
 }: {
   userId: string;
+  isBatchOwner?: boolean;
+  canViewResponses?: boolean;
   surveys: SurveyRecord[];
   roles: Array<{ slug: RoleSlug; name: string }>;
 }) {
@@ -345,8 +350,15 @@ export function SurveysAdminManager({
           <Card key={s.id}>
             <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
               <CardTitle className="text-base">{s.title}</CardTitle>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={s.status === "active" ? "success" : "secondary"}>{s.status}</Badge>
+                {(s.is_anonymous ? isBatchOwner : canViewResponses) && (
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href={`/admin/surveys/${s.id}/responses`}>
+                      <BarChart3 className="h-3.5 w-3.5" /> Responses
+                    </Link>
+                  </Button>
+                )}
                 <Button
                   type="button"
                   size="sm"

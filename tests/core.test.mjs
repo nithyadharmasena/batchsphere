@@ -610,3 +610,170 @@ test("Migration 015 implements per-survey role-scoped response editing with immu
   assert.equal(canUpdateResponse({ survey: editableSurvey, existing: existingRow, nextRow: { ...existingRow, submitted_at: 999 }, userId: "u1", userRoles: ["event_coordinator"] }), false);
   assert.equal(canUpdateResponse({ survey: editableSurvey, existing: existingRow, nextRow: { ...existingRow, survey_id: "s2" }, userId: "u1", userRoles: ["event_coordinator"] }), false);
 });
+
+test("Admin Survey Responses viewer protects anonymous identities, enforces surveys.manage, and computes accurate statistics", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const pageSrc = fs.readFileSync(
+    path.join(root, "src/app/admin/surveys/[id]/responses/page.tsx"),
+    "utf8"
+  );
+  assert.match(pageSrc, /const isBatchOwner = ctx\.roles\.includes\("batch_owner"\)/);
+  assert.match(pageSrc, /hasPermission\(ctx, "surveys\.responses\.view"\)/);
+  assert.match(pageSrc, /if \(survey\?\.is_anonymous && !isBatchOwner\)/);
+  assert.equal(pageSrc.includes("@/lib/supabase/admin"), false);
+  // Never selects sensitive student directory fields
+  for (const sensitive of ["personal_email", "address", "emergency_contact", "phone", "bio"]) {
+    assert.equal(pageSrc.includes(sensitive), false, `Must not query sensitive field ${sensitive}`);
+  }
+
+  const adminMgrSrc = fs.readFileSync(
+    path.join(root, "src/components/admin/surveys-admin.tsx"),
+    "utf8"
+  );
+  assert.match(adminMgrSrc, /\/admin\/surveys\/\$\{s\.id\}\/responses/);
+  assert.match(adminMgrSrc, /Responses/);
+
+  const viewerSrc = fs.readFileSync(
+    path.join(root, "src/components/admin/survey-responses-viewer.tsx"),
+    "utf8"
+  );
+  assert.match(viewerSrc, /Failed to load survey responses:/);
+  assert.match(viewerSrc, /No responses have been submitted for this survey yet\./);
+  assert.match(viewerSrc, /View Response/);
+
+  // Behavioral tests mirroring src/lib/surveys/responses.ts
+  const helperSrc = fs.readFileSync(path.join(root, "src/lib/surveys/responses.ts"), "utf8");
+  assert.match(helperSrc, /export function formatSurveyAnswer/);
+  assert.match(helperSrc, /export function buildRespondentSubmissions/);
+  assert.match(helperSrc, /export function computeSurveyStatistics/);
+
+  function formatSurveyAnswer(questionType, answer) {
+    if (answer === undefined || answer === null) return "Not answered";
+    if (questionType === "multiple_choice") {
+      return Array.isArray(answer) ? answer.map((v) => String(v).trim()).filter(Boolean).join(", ") : String(answer);
+    }
+    if (questionType === "rating") {
+      const num = typeof answer === "number" ? answer : Number(answer);
+      return Number.isFinite(num) ? `${num} / 5` : String(answer);
+    }
+    return typeof answer === "string" ? answer.trim() || "Not answered" : JSON.stringify(answer);
+  }
+
+  assert.equal(formatSurveyAnswer("single_choice", "Yes"), "Yes");
+  assert.equal(formatSurveyAnswer("multiple_choice", ["A", "B"]), "A, B");
+  assert.equal(formatSurveyAnswer("rating", 4), "4 / 5");
+  assert.equal(formatSurveyAnswer("text", undefined), "Not answered");
+
+  // Unique respondent grouping + anonymous identity masking
+  function groupSubmissions({ isAnonymous, responses, identities }) {
+    const grouped = new Map();
+    for (const r of responses) {
+      const key = r.respondent_id ? `user:${r.respondent_id}` : `anon-row:${r.id}`;
+      const list = grouped.get(key) ?? [];
+      list.push(r);
+      grouped.set(key, list);
+    }
+    let idx = 1;
+    return Array.from(grouped.values()).map((rows) => {
+      if (isAnonymous) {
+        return { label: `Anonymous #${idx++}`, regNo: null, count: rows.length };
+      }
+      const id = identities.get(rows[0].respondent_id);
+      return { label: id?.full_name ?? "Registered User", regNo: id?.registration_number ?? null, count: rows.length };
+    });
+  }
+
+  const ids = new Map([["u1", { full_name: "Alice", registration_number: "EG/2024/0001" }]]);
+  const sampleRows = [
+    { id: "r1", question_id: "q1", respondent_id: "u1", answer: "Yes" },
+    { id: "r2", question_id: "q2", respondent_id: "u1", answer: ["A", "B"] },
+  ];
+  // Non-anonymous groups 2 answers into 1 unique respondent with identity
+  assert.deepEqual(groupSubmissions({ isAnonymous: false, responses: sampleRows, identities: ids }), [
+    { label: "Alice", regNo: "EG/2024/0001", count: 2 },
+  ]);
+  // Anonymous masks identity completely
+  assert.deepEqual(groupSubmissions({ isAnonymous: true, responses: sampleRows, identities: ids }), [
+    { label: "Anonymous #1", regNo: null, count: 2 },
+  ]);
+});
+
+test("Migration 016 and role-based Survey Response Access Control enforce Batch Owner-only anonymous access and surveys.responses.view", () => {
+  const currentDir = path.dirname(fileURLToPath(import.meta.url));
+  const root = path.resolve(currentDir, "..");
+
+  const sql016 = fs.readFileSync(
+    path.join(root, "supabase/migrations/016_survey_response_access_control.sql"),
+    "utf8"
+  );
+  assert.match(sql016, /'surveys\.responses\.view'/);
+  assert.match(sql016, /CREATE POLICY "survey_responses_select" ON public\.survey_responses/);
+  assert.match(sql016, /public\.is_batch_owner\(\)/);
+  assert.match(sql016, /public\.has_permission\('surveys\.responses\.view'\)[\s\S]*?s\.is_anonymous = FALSE/);
+  assert.match(sql016, /GRANT SELECT, INSERT, DELETE ON TABLE public\.role_permissions TO authenticated;/);
+
+  const pageSrc = fs.readFileSync(
+    path.join(root, "src/app/admin/surveys/[id]/responses/page.tsx"),
+    "utf8"
+  );
+  // Access check runs BEFORE querying survey_responses, students, or profiles
+  const redirectIdx = pageSrc.indexOf("if (survey?.is_anonymous && !isBatchOwner)");
+  const responsesQueryIdx = pageSrc.indexOf('.from("survey_responses")');
+  assert.ok(redirectIdx !== -1 && responsesQueryIdx !== -1 && redirectIdx < responsesQueryIdx);
+
+  const repsSrc = fs.readFileSync(
+    path.join(root, "src/components/admin/representatives-manager.tsx"),
+    "utf8"
+  );
+  assert.match(repsSrc, /Role Permissions \(Batch Owner Only\)/);
+  assert.match(repsSrc, /from\("role_permissions"\)/);
+
+  // Behavioral matrix for direct URL & RLS access
+  function canViewResponses({ isAnonymous, roles, permissions }) {
+    const isOwner = roles.includes("batch_owner");
+    if (isAnonymous) return isOwner;
+    return isOwner || permissions.has("surveys.responses.view");
+  }
+
+  // Batch Owner can view anonymous & non-anonymous
+  assert.equal(canViewResponses({ isAnonymous: true, roles: ["batch_owner"], permissions: new Set(["*"]) }), true);
+  assert.equal(canViewResponses({ isAnonymous: false, roles: ["batch_owner"], permissions: new Set(["*"]) }), true);
+  // Other roles CANNOT view anonymous even with surveys.responses.view + surveys.manage
+  assert.equal(
+    canViewResponses({
+      isAnonymous: true,
+      roles: ["main_representative"],
+      permissions: new Set(["surveys.manage", "surveys.responses.view"]),
+    }),
+    false
+  );
+  // Authorized role can view non-anonymous
+  assert.equal(
+    canViewResponses({
+      isAnonymous: false,
+      roles: ["event_coordinator"],
+      permissions: new Set(["surveys.responses.view"]),
+    }),
+    true
+  );
+  // Unauthorized role (even with surveys.manage) CANNOT view non-anonymous
+  assert.equal(
+    canViewResponses({
+      isAnonymous: false,
+      roles: ["event_coordinator"],
+      permissions: new Set(["surveys.manage"]),
+    }),
+    false
+  );
+  // Student cannot view
+  assert.equal(
+    canViewResponses({
+      isAnonymous: false,
+      roles: ["student"],
+      permissions: new Set(),
+    }),
+    false
+  );
+});

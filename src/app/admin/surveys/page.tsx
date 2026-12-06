@@ -1,10 +1,12 @@
 import { createClient } from "@/lib/supabase/server";
-import { requirePermission } from "@/lib/auth/permissions";
+import { hasPermission, requirePermission } from "@/lib/auth/permissions";
 import { SurveysAdminManager } from "@/components/admin/surveys-admin";
 import type { RoleSlug } from "@/types/database";
 
 export default async function AdminSurveysPage() {
   const ctx = await requirePermission("surveys.manage");
+  const isBatchOwner = ctx.roles.includes("batch_owner");
+  const canViewResponses = isBatchOwner || hasPermission(ctx, "surveys.responses.view");
   const supabase = await createClient();
 
   const [{ data: surveys }, { data: roles }] = await Promise.all([
@@ -28,6 +30,8 @@ export default async function AdminSurveysPage() {
       </div>
       <SurveysAdminManager
         userId={ctx.userId}
+        isBatchOwner={isBatchOwner}
+        canViewResponses={canViewResponses}
         surveys={surveys ?? []}
         roles={(roles ?? []) as Array<{ slug: RoleSlug; name: string }>}
       />
