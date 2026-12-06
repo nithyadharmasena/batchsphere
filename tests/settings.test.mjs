@@ -222,7 +222,7 @@ test("11. Public branding returns only allowlisted fields, supports anonymous vi
     path.join(rootDir, "src/components/auth/register-form.tsx"),
     "utf8"
   );
-  assert.match(registerFormSrc, /auth\.signUp/);
+  assert.match(registerFormSrc, /\/api\/auth\/register/);
   assert.equal(registerFormSrc.includes("@/lib/supabase/admin"), false);
 });
 

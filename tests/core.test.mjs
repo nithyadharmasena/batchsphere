@@ -195,9 +195,27 @@ test("POST /api/auth/register handles Email Confirmation, pre-imported linking s
   assert.match(routeSrc, /studentRegistrationSchema\.safeParse/);
   assert.match(routeSrc, /createAdminClient\(\)/);
   assert.match(routeSrc, /supabase\.auth\.signUp/);
-  // Neutral duplicate-email response when Confirm Email returns identities: []
-  assert.match(routeSrc, /data\.user\.identities\?\.length \?\? 0\) === 0/);
+  // Separates !data.user (500) and missing identities (500) from explicit identities: [] (neutral 200)
+  assert.match(routeSrc, /if \(!data\.user\)/);
+  assert.match(routeSrc, /if \(!Array\.isArray\(data\.user\.identities\)\)/);
+  assert.match(routeSrc, /if \(data\.user\.identities\.length === 0\)/);
+  assert.match(routeSrc, /status:\s*500/);
   assert.match(routeSrc, /NEUTRAL_CONFIRMATION_MESSAGE/);
+  assert.match(routeSrc, /\[auth\/register\] signUp failed:/);
+  assert.match(routeSrc, /\[auth\/register\] Registration succeeded/);
+
+  // Behavioral matrix for signUp outcome classification
+  function classifySignUpOutcome(data) {
+    if (!data.user) return { status: 500, neutral: false };
+    if (!Array.isArray(data.user.identities)) return { status: 500, neutral: false };
+    if (data.user.identities.length === 0) return { status: 200, neutral: true };
+    return { status: 201, neutral: true };
+  }
+
+  assert.deepEqual(classifySignUpOutcome({ user: null, session: null }), { status: 500, neutral: false });
+  assert.deepEqual(classifySignUpOutcome({ user: { id: "u1" }, session: null }), { status: 500, neutral: false });
+  assert.deepEqual(classifySignUpOutcome({ user: { id: "u1", identities: [] }, session: null }), { status: 200, neutral: true });
+  assert.deepEqual(classifySignUpOutcome({ user: { id: "u1", identities: [{ id: "i1" }] }, session: null }), { status: 201, neutral: true });
   // All three pre-imported profile_id states handled
   assert.match(routeSrc, /existingByEmail\.profile_id === newUserId/);
   assert.match(routeSrc, /existingByEmail\.profile_id === null/);

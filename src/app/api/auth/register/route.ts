@@ -66,12 +66,45 @@ export async function POST(request: Request) {
   });
 
   if (signUpError) {
+    console.error("[auth/register] signUp failed:", {
+      status: signUpError.status ?? null,
+      code: signUpError.code ?? null,
+      message: signUpError.message,
+    });
     return NextResponse.json({ error: signUpError.message }, { status: 400 });
   }
 
+  if (!data.user) {
+    console.error("[auth/register] signUp returned no user without error", {
+      hasUser: false,
+      hasSession: Boolean(data.session),
+    });
+    return NextResponse.json(
+      { error: "Unable to create account right now. Please try again." },
+      { status: 500 }
+    );
+  }
+
+  if (!Array.isArray(data.user.identities)) {
+    console.error("[auth/register] signUp returned user with missing identities metadata", {
+      hasUser: true,
+      hasIdentities: false,
+      hasSession: Boolean(data.session),
+    });
+    return NextResponse.json(
+      { error: "Unable to complete registration right now. Please try again." },
+      { status: 500 }
+    );
+  }
+
   // With Confirm Email enabled, Supabase returns identities: [] for an existing email.
-  // Return the same neutral response without touching public.students or deleting the existing user.
-  if (!data.user || (data.user.identities?.length ?? 0) === 0) {
+  // Return the same neutral response ONLY when identities is explicitly an empty array.
+  if (data.user.identities.length === 0) {
+    console.warn("[auth/register] signUp returned empty identities", {
+      hasUser: true,
+      identityCount: 0,
+      hasSession: Boolean(data.session),
+    });
     return NextResponse.json({
       ok: true,
       message: NEUTRAL_CONFIRMATION_MESSAGE,
@@ -141,6 +174,13 @@ export async function POST(request: Request) {
 
       createdStudentId = insertedStudent.id;
     }
+
+    console.info("[auth/register] Registration succeeded", {
+      hasUser: true,
+      identityCount: data.user.identities.length,
+      hasSession: Boolean(data.session),
+      linkedExistingStudent: createdStudentId === null,
+    });
 
     return NextResponse.json(
       {
