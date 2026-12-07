@@ -1,32 +1,42 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { mergeAndValidateSetting } from "@/lib/settings";
 import { studentRegistrationSchema } from "@/lib/validations/schemas";
+import {
+  escapeLikePattern,
+  resolveSafeOrigin,
+} from "@/lib/auth/redirects";
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  getClientIp,
+} from "@/lib/security/rate-limit";
 
 const NEUTRAL_CONFIRMATION_MESSAGE =
   "If this email is eligible, a confirmation link has been sent. Please check your inbox.";
 
 function resolveCanonicalOrigin(requestUrl: string): string {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (configured) {
-    try {
-      const parsed = new URL(configured);
-      const isHttps = parsed.protocol === "https:";
-      const isLocalHttp =
-        parsed.protocol === "http:" &&
-        (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
-      if ((isHttps || isLocalHttp) && !parsed.username && !parsed.password) {
-        return parsed.origin;
-      }
-      console.warn("[auth/register] Ignoring invalid NEXT_PUBLIC_SITE_URL protocol/credentials.");
-    } catch {
-      console.warn("[auth/register] Invalid NEXT_PUBLIC_SITE_URL format, falling back to request origin.");
-    }
-  }
-  return new URL(requestUrl).origin;
+  return resolveSafeOrigin(
+    requestUrl,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    "[auth/register]"
+  );
 }
 
 export async function POST(request: Request) {
+  const clientIp = getClientIp(request);
+  const ipRateLimit = checkRateLimit(`auth:register:ip:${clientIp}`, {
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!ipRateLimit.allowed) {
+    return createRateLimitResponse(
+      ipRateLimit,
+      "Too many registration attempts. Please try again later."
+    );
+  }
+
   let rawBody: unknown;
   try {
     rawBody = await request.json();
@@ -45,13 +55,67 @@ export async function POST(request: Request) {
   }
 
   const { fullName, registrationNumber, email, password } = parsed.data;
+
+  const emailRateLimit = checkRateLimit(`auth:register:email:${email}`, {
+    limit: 5,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!emailRateLimit.allowed) {
+    return createRateLimitResponse(
+      emailRateLimit,
+      "Too many registration attempts for this email. Please try again later."
+    );
+  }
+
   const admin = createAdminClient();
 
-  const { data: existingByReg, error: regCheckError } = await admin
-    .from("students")
-    .select("id, email, profile_id")
-    .eq("registration_number", registrationNumber)
+  const { data: policyRow, error: policyError } = await admin
+    .from("system_settings")
+    .select("value")
+    .eq("key", "registration_policy")
     .maybeSingle();
+
+  if (policyError) {
+    console.error("[auth/register] Failed to load registration_policy:", policyError.message);
+    return NextResponse.json(
+      { error: "Unable to process registration right now." },
+      { status: 500 }
+    );
+  }
+
+  const policy = mergeAndValidateSetting("registration_policy", policyRow?.value).value;
+
+  if (!policy.allow_self_registration) {
+    return NextResponse.json(
+      { error: "Self-registration is currently disabled." },
+      { status: 403 }
+    );
+  }
+
+  const allowedDomains = policy.allowed_email_domains
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+  const emailDomain = email.split("@")[1]?.toLowerCase() ?? "";
+  if (allowedDomains.length > 0 && !allowedDomains.includes(emailDomain)) {
+    return NextResponse.json(
+      { error: "Registration is restricted to approved university email domains." },
+      { status: 403 }
+    );
+  }
+
+  const [{ data: existingByRegRows, error: regCheckError }, { data: existingByEmailPreRows, error: emailPreCheckError }] =
+    await Promise.all([
+      admin
+        .from("students")
+        .select("id, email, profile_id")
+        .ilike("registration_number", escapeLikePattern(registrationNumber))
+        .limit(1),
+      admin
+        .from("students")
+        .select("id, profile_id, registration_number")
+        .ilike("email", escapeLikePattern(email))
+        .limit(1),
+    ]);
 
   if (regCheckError) {
     console.error("[auth/register] Registration number check failed:", regCheckError.message);
@@ -61,13 +125,34 @@ export async function POST(request: Request) {
     );
   }
 
+  if (emailPreCheckError) {
+    console.error("[auth/register] Email pre-check failed:", emailPreCheckError.message);
+    return NextResponse.json(
+      { error: "Unable to process registration right now." },
+      { status: 500 }
+    );
+  }
+
+  const existingByReg = existingByRegRows?.[0] ?? null;
   if (
     existingByReg &&
     (existingByReg.profile_id !== null || existingByReg.email.toLowerCase() !== email)
   ) {
     return NextResponse.json(
-      { error: "This registration number is already registered." },
-      { status: 409 }
+      { ok: true, message: NEUTRAL_CONFIRMATION_MESSAGE },
+      { status: 200 }
+    );
+  }
+
+  const existingByEmailPre = existingByEmailPreRows?.[0] ?? null;
+  if (
+    existingByEmailPre &&
+    (existingByEmailPre.profile_id !== null ||
+      existingByEmailPre.registration_number.toLowerCase() !== registrationNumber.toLowerCase())
+  ) {
+    return NextResponse.json(
+      { ok: true, message: NEUTRAL_CONFIRMATION_MESSAGE },
+      { status: 200 }
     );
   }
 
@@ -91,7 +176,28 @@ export async function POST(request: Request) {
       code: signUpError.code ?? null,
       message: signUpError.message,
     });
-    return NextResponse.json({ error: signUpError.message }, { status: 400 });
+    if (signUpError.code === "user_already_exists") {
+      return NextResponse.json(
+        { ok: true, message: NEUTRAL_CONFIRMATION_MESSAGE },
+        { status: 200 }
+      );
+    }
+    if (signUpError.code === "over_email_send_rate_limit" || signUpError.status === 429) {
+      return NextResponse.json(
+        { error: "Too many confirmation emails requested. Please wait and try again." },
+        { status: 429 }
+      );
+    }
+    if (signUpError.code === "weak_password") {
+      return NextResponse.json(
+        { error: "Password does not meet security requirements. Please choose a stronger password." },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json(
+      { error: "Unable to complete registration. Please check your details and try again." },
+      { status: 400 }
+    );
   }
 
   if (!data.user) {
@@ -132,40 +238,54 @@ export async function POST(request: Request) {
   }
 
   const newUserId = data.user.id;
+  const isEmailConfirmed = Boolean(data.user.email_confirmed_at);
   let createdStudentId: string | null = null;
 
   try {
-    const { data: existingByEmail, error: emailLookupError } = await admin
+    const { data: existingByEmailRows, error: emailLookupError } = await admin
       .from("students")
-      .select("id, profile_id, status, verification_status")
-      .eq("email", email)
-      .maybeSingle();
+      .select("id, profile_id, registration_number, status, verification_status")
+      .ilike("email", escapeLikePattern(email))
+      .limit(1);
 
     if (emailLookupError) {
       throw emailLookupError;
     }
 
-    if (existingByEmail) {
-      if (existingByEmail.profile_id === newUserId) {
-        // Already linked atomically by handle_new_user(); preserve pre-imported statuses.
-      } else if (existingByEmail.profile_id === null) {
-        const { data: linkedRow, error: linkError } = await admin
-          .from("students")
-          .update({ profile_id: newUserId })
-          .eq("id", existingByEmail.id)
-          .is("profile_id", null)
-          .select("id")
-          .maybeSingle();
+    const existingByEmail = existingByEmailRows?.[0] ?? null;
 
-        if (linkError) {
-          throw linkError;
-        }
-        if (!linkedRow) {
-          const conflictErr = new Error("Student record was linked concurrently.") as Error & {
-            code?: string;
-          };
-          conflictErr.code = "23505";
-          throw conflictErr;
+    if (existingByEmail) {
+      if (existingByEmail.registration_number.toLowerCase() !== registrationNumber.toLowerCase()) {
+        const conflictErr = new Error(
+          "Email matches an existing student record with a different registration number."
+        ) as Error & { code?: string };
+        conflictErr.code = "23505";
+        throw conflictErr;
+      }
+
+      if (existingByEmail.profile_id === newUserId) {
+        // Already linked atomically by handle_new_user() when confirmed; preserve pre-imported statuses.
+      } else if (existingByEmail.profile_id === null) {
+        // Defer linking unconfirmed users to email verification (on_auth_user_confirmed + /auth/callback)
+        if (isEmailConfirmed) {
+          const { data: linkedRow, error: linkError } = await admin
+            .from("students")
+            .update({ profile_id: newUserId })
+            .eq("id", existingByEmail.id)
+            .is("profile_id", null)
+            .select("id")
+            .maybeSingle();
+
+          if (linkError) {
+            throw linkError;
+          }
+          if (!linkedRow) {
+            const conflictErr = new Error("Student record was linked concurrently.") as Error & {
+              code?: string;
+            };
+            conflictErr.code = "23505";
+            throw conflictErr;
+          }
         }
       } else {
         const conflictErr = new Error("Student record belongs to another user.") as Error & {
@@ -254,8 +374,8 @@ export async function POST(request: Request) {
     const pgCode = (err as { code?: string } | null)?.code;
     if (pgCode === "23505") {
       return NextResponse.json(
-        { error: "This registration number is already registered." },
-        { status: 409 }
+        { ok: true, message: NEUTRAL_CONFIRMATION_MESSAGE },
+        { status: 200 }
       );
     }
 

@@ -1,0 +1,21 @@
+# Build output and dependencies
+.next/
+node_modules/
+
+# Environment files
+.env*
+!.env.example
+
+# Vercel deployment output
+.vercel
+
+# Test coverage
+coverage/
+
+# TypeScript build cache
+*.tsbuildinfo
+
+# Logs and OS metadata
+*.log
+.DS_Store
+Thumbs.db

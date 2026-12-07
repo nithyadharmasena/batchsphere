@@ -6,10 +6,11 @@ export default async function AdminEventsPage() {
   const ctx = await requirePermission("events.manage");
   const supabase = await createClient();
 
-  const { data: events } = await supabase
+  const { data: events, error } = await supabase
     .from("events")
     .select("*, event_registrations(id)")
-    .order("start_time", { ascending: true });
+    .order("start_time", { ascending: true })
+    .limit(200);
 
   return (
     <div className="space-y-6">
@@ -19,6 +20,14 @@ export default async function AdminEventsPage() {
           Schedule batch meetings, workshops, and track student registrations.
         </p>
       </div>
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          Unable to load events right now. Please refresh to try again.
+        </div>
+      )}
       <EventsAdminManager userId={ctx.userId} events={events ?? []} />
     </div>
   );

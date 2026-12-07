@@ -19,14 +19,23 @@ export function resolveGradeFromMarks(
   marks: number,
   scale: GradeRule[] = DEFAULT_GRADING_SCALE
 ): { grade: string; gradePoint: number } {
-  const clamped = Math.max(0, Math.min(100, marks));
   const sorted = [...scale].sort((a, b) => b.min_marks - a.min_marks);
+  const fallback = sorted[sorted.length - 1];
+
+  if (!Number.isFinite(marks)) {
+    return {
+      grade: fallback?.grade ?? "E",
+      gradePoint: fallback?.grade_point ?? 0,
+    };
+  }
+
+  const clamped = Math.max(0, Math.min(100, marks));
   for (const rule of sorted) {
-    if (clamped >= rule.min_marks && clamped <= rule.max_marks) {
+    if (clamped >= rule.min_marks) {
       return { grade: rule.grade, gradePoint: rule.grade_point };
     }
   }
-  const fallback = sorted[sorted.length - 1];
+
   return {
     grade: fallback?.grade ?? "E",
     gradePoint: fallback?.grade_point ?? 0,
@@ -49,6 +58,8 @@ export interface ResultRecord {
   credits: number;
   gradePoint: number;
   grade: string;
+  recordedAt?: string | null;
+  semesterOrder?: number | null;
 }
 
 export interface GpaSummary {
@@ -59,33 +70,105 @@ export interface GpaSummary {
   moduleCount: number;
 }
 
+export type RepeatPolicy = "highest" | "latest" | "all";
+
+export interface CalculateGpaOptions {
+  decimalPlaces?: number;
+  repeatPolicy?: RepeatPolicy;
+  includeFailed?: boolean;
+}
+
+function isLaterResult(
+  candidate: ResultRecord,
+  existing: ResultRecord,
+  candidateIdx: number,
+  existingIdx: number
+): boolean {
+  const candOrder = candidate.semesterOrder;
+  const existOrder = existing.semesterOrder;
+  if (
+    typeof candOrder === "number" &&
+    Number.isFinite(candOrder) &&
+    typeof existOrder === "number" &&
+    Number.isFinite(existOrder) &&
+    candOrder !== existOrder
+  ) {
+    return candOrder > existOrder;
+  }
+
+  const candTime = candidate.recordedAt ? Date.parse(candidate.recordedAt) : NaN;
+  const existTime = existing.recordedAt ? Date.parse(existing.recordedAt) : NaN;
+  if (Number.isFinite(candTime) && Number.isFinite(existTime) && candTime !== existTime) {
+    return candTime > existTime;
+  }
+
+  return candidateIdx > existingIdx;
+}
+
+function isFailedResult(record: ResultRecord): boolean {
+  const normalizedGrade = record.grade.trim().toUpperCase();
+  return record.gradePoint <= 0 || normalizedGrade === "E" || normalizedGrade === "F";
+}
+
 export function calculateGPA(
   results: ResultRecord[],
-  options: { decimalPlaces?: number; repeatPolicy?: "highest" | "latest" | "all" } = {}
+  optionsOrRepeatPolicy: CalculateGpaOptions | RepeatPolicy = {}
 ): GpaSummary {
-  const decimalPlaces = options.decimalPlaces ?? 2;
+  const options: CalculateGpaOptions =
+    typeof optionsOrRepeatPolicy === "string"
+      ? { repeatPolicy: optionsOrRepeatPolicy }
+      : optionsOrRepeatPolicy;
+
+  const rawDecimalPlaces = options.decimalPlaces ?? 2;
+  const decimalPlaces = Number.isFinite(rawDecimalPlaces)
+    ? Math.max(0, Math.min(6, Math.trunc(rawDecimalPlaces)))
+    : 2;
   const repeatPolicy = options.repeatPolicy ?? "highest";
+  const includeFailed = options.includeFailed ?? true;
 
   let effectiveResults = results;
 
   if (repeatPolicy === "highest") {
-    const byModule = new Map<string, ResultRecord>();
+    const byModule = new Map<string, { record: ResultRecord; idx: number }>();
     results.forEach((r, idx) => {
       const key = r.moduleId ?? `anon-${idx}`;
       const existing = byModule.get(key);
-      if (!existing || r.gradePoint > existing.gradePoint) {
-        byModule.set(key, r);
+      if (
+        !existing ||
+        r.gradePoint > existing.record.gradePoint ||
+        (r.gradePoint === existing.record.gradePoint &&
+          isLaterResult(r, existing.record, idx, existing.idx))
+      ) {
+        byModule.set(key, { record: r, idx });
       }
     });
-    effectiveResults = Array.from(byModule.values());
+    effectiveResults = Array.from(byModule.values(), (entry) => entry.record);
+  } else if (repeatPolicy === "latest") {
+    const byModule = new Map<string, { record: ResultRecord; idx: number }>();
+    results.forEach((r, idx) => {
+      const key = r.moduleId ?? `anon-${idx}`;
+      const existing = byModule.get(key);
+      if (!existing || isLaterResult(r, existing.record, idx, existing.idx)) {
+        byModule.set(key, { record: r, idx });
+      }
+    });
+    effectiveResults = Array.from(byModule.values(), (entry) => entry.record);
+  }
+
+  if (!includeFailed) {
+    effectiveResults = effectiveResults.filter((r) => !isFailedResult(r));
   }
 
   let totalCredits = 0;
   let earnedCredits = 0;
   let totalWeightedPoints = 0;
+  let countedModules = 0;
 
   for (const r of effectiveResults) {
-    if (r.credits <= 0) continue;
+    if (!Number.isFinite(r.credits) || r.credits <= 0 || !Number.isFinite(r.gradePoint)) {
+      continue;
+    }
+    countedModules += 1;
     totalCredits += r.credits;
     totalWeightedPoints += r.credits * r.gradePoint;
     if (r.gradePoint > 0) {
@@ -102,6 +185,6 @@ export function calculateGPA(
     totalCredits,
     earnedCredits,
     totalWeightedPoints: Math.round(totalWeightedPoints * 100) / 100,
-    moduleCount: effectiveResults.length,
+    moduleCount: countedModules,
   };
 }

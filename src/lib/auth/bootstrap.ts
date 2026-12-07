@@ -1,6 +1,7 @@
 import "server-only";
 import type { User } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { escapeLikePattern } from "@/lib/auth/redirects";
 
 export type BootstrapUser = Pick<
   User,
@@ -177,7 +178,7 @@ export async function ensureBootstrapProfile(
   const { data: existingByEmail, error: byEmailError } = await admin
     .from("profiles")
     .select("id, email")
-    .ilike("email", verifiedEmail)
+    .ilike("email", escapeLikePattern(verifiedEmail))
     .maybeSingle();
 
   if (byEmailError) {

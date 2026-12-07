@@ -689,7 +689,29 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "department_selection_cycles_academic_year_id_fkey";
+            columns: ["academic_year_id"];
+            isOneToOne: false;
+            referencedRelation: "academic_years";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "department_selection_cycles_approved_by_fkey";
+            columns: ["approved_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "department_selection_cycles_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       department_preferences: {
         Row: {
@@ -838,7 +860,22 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "announcements_target_department_id_fkey";
+            columns: ["target_department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "announcements_author_id_fkey";
+            columns: ["author_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       surveys: {
         Row: {
@@ -880,7 +917,15 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "surveys_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       survey_questions: {
         Row: {
@@ -963,6 +1008,49 @@ export type Database = {
             referencedRelation: "survey_questions";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "survey_responses_respondent_id_fkey";
+            columns: ["respondent_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      survey_submissions: {
+        Row: {
+          id: string;
+          survey_id: string;
+          respondent_id: string;
+          submitted_at: string;
+        };
+        Insert: {
+          id?: string;
+          survey_id: string;
+          respondent_id: string;
+          submitted_at?: string;
+        };
+        Update: {
+          id?: string;
+          survey_id?: string;
+          respondent_id?: string;
+          submitted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "survey_submissions_survey_id_fkey";
+            columns: ["survey_id"];
+            isOneToOne: false;
+            referencedRelation: "surveys";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "survey_submissions_respondent_id_fkey";
+            columns: ["respondent_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
         ];
       };
       events: {
@@ -1020,7 +1108,29 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "events_responsible_rep_id_fkey";
+            columns: ["responsible_rep_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "events_attachment_document_id_fkey";
+            columns: ["attachment_document_id"];
+            isOneToOne: false;
+            referencedRelation: "documents";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "events_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       event_registrations: {
         Row: {
@@ -1086,7 +1196,29 @@ export type Database = {
           marked_by?: string | null;
           marked_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "attendance_event_id_fkey";
+            columns: ["event_id"];
+            isOneToOne: false;
+            referencedRelation: "events";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "attendance_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "attendance_marked_by_fkey";
+            columns: ["marked_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       tasks: {
         Row: {
@@ -1136,6 +1268,13 @@ export type Database = {
             referencedRelation: "modules";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "tasks_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
         ];
       };
       task_submissions: {
@@ -1148,6 +1287,8 @@ export type Database = {
           status: string;
           score: number | null;
           feedback: string | null;
+          graded_by: string | null;
+          graded_at: string | null;
           submitted_at: string;
         };
         Insert: {
@@ -1159,6 +1300,8 @@ export type Database = {
           status?: string;
           score?: number | null;
           feedback?: string | null;
+          graded_by?: string | null;
+          graded_at?: string | null;
           submitted_at?: string;
         };
         Update: {
@@ -1170,6 +1313,8 @@ export type Database = {
           status?: string;
           score?: number | null;
           feedback?: string | null;
+          graded_by?: string | null;
+          graded_at?: string | null;
           submitted_at?: string;
         };
         Relationships: [
@@ -1185,6 +1330,13 @@ export type Database = {
             columns: ["student_id"];
             isOneToOne: false;
             referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "task_submissions_graded_by_fkey";
+            columns: ["graded_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];
@@ -1238,7 +1390,29 @@ export type Database = {
           created_at?: string;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "documents_module_id_fkey";
+            columns: ["module_id"];
+            isOneToOne: false;
+            referencedRelation: "modules";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "documents_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "documents_uploaded_by_fkey";
+            columns: ["uploaded_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       notifications: {
         Row: {
@@ -1274,7 +1448,15 @@ export type Database = {
           read_at?: string | null;
           created_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "notifications_recipient_id_fkey";
+            columns: ["recipient_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       student_requests: {
         Row: {
@@ -1324,6 +1506,13 @@ export type Database = {
             referencedRelation: "students";
             referencedColumns: ["id"];
           },
+          {
+            foreignKeyName: "student_requests_handled_by_fkey";
+            columns: ["handled_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
         ];
       };
       system_settings: {
@@ -1348,7 +1537,15 @@ export type Database = {
           updated_by?: string | null;
           updated_at?: string;
         };
-        Relationships: [];
+        Relationships: [
+          {
+            foreignKeyName: "system_settings_updated_by_fkey";
+            columns: ["updated_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       audit_logs: {
         Row: {
@@ -1491,6 +1688,53 @@ export type Database = {
           target_profile_id: string;
           target_email: string;
         };
+        Returns: Json;
+      };
+      can_access_document: {
+        Args: {
+          doc_visibility: string;
+        };
+        Returns: boolean;
+      };
+      portal_allows_unverified_announcements: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      save_department_allocation_simulation: {
+        Args: {
+          p_cycle_id: string;
+          p_allocations: Json;
+        };
+        Returns: Json;
+      };
+      approve_department_allocation_cycle: {
+        Args: {
+          p_cycle_id: string;
+        };
+        Returns: Json;
+      };
+      publish_department_allocation_cycle: {
+        Args: {
+          p_cycle_id: string;
+        };
+        Returns: Json;
+      };
+      replace_department_preferences: {
+        Args: {
+          p_cycle_id: string;
+          p_department_ids: string[];
+        };
+        Returns: undefined;
+      };
+      submit_survey_responses: {
+        Args: {
+          p_survey_id: string;
+          p_answers: Json;
+        };
+        Returns: Json;
+      };
+      get_admin_analytics_summary: {
+        Args: Record<PropertyKey, never>;
         Returns: Json;
       };
     };

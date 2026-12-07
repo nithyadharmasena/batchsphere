@@ -6,12 +6,13 @@ export default async function AdminTasksPage() {
   const ctx = await requirePermission("tasks.manage");
   const supabase = await createClient();
 
-  const [{ data: tasks }, { data: modules }] = await Promise.all([
+  const [{ data: tasks, error: tasksErr }, { data: modules, error: modErr }] = await Promise.all([
     supabase
       .from("tasks")
       .select("*, module:modules(code, title), task_submissions(id)")
-      .order("due_date", { ascending: true }),
-    supabase.from("modules").select("id, code, title").order("code"),
+      .order("due_date", { ascending: true })
+      .limit(200),
+    supabase.from("modules").select("id, code, title").order("code").limit(500),
   ]);
 
   return (
@@ -22,6 +23,14 @@ export default async function AdminTasksPage() {
           Create batch tasks, module assignments, and review student submissions.
         </p>
       </div>
+      {(tasksErr || modErr) && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          Unable to load tasks right now. Please refresh to try again.
+        </div>
+      )}
       <TasksAdminManager userId={ctx.userId} tasks={tasks ?? []} modules={modules ?? []} />
     </div>
   );

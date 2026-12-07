@@ -10,7 +10,13 @@ import {
   registrationPolicySettingsSchema,
   systemPreferencesSettingsSchema,
 } from "@/lib/validations/schemas";
-import type { PortalPolicySettings, SystemSettingKey, SystemSettingsMap } from "@/types/database";
+import type {
+  GpaPolicySettings,
+  PortalPolicySettings,
+  RegistrationPolicySettings,
+  SystemSettingKey,
+  SystemSettingsMap,
+} from "@/types/database";
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsMap = {
   batch_info: {
@@ -194,6 +200,7 @@ export interface AppBranding {
   appName: string;
   tagline: string;
   logoUrl: string | null;
+  defaultTheme: "light" | "dark" | "system";
 }
 
 export function resolveAppName(rawName?: string | null): string {
@@ -208,6 +215,7 @@ export function pickPublicBranding(rawValue: unknown): AppBranding {
       appName: resolveAppName(defaults.app_name),
       tagline: defaults.tagline,
       logoUrl: defaults.logo_url ?? null,
+      defaultTheme: defaults.default_theme ?? "system",
     };
   }
   const resolved = resolveStoredSetting("batch_info", rawValue);
@@ -215,6 +223,7 @@ export function pickPublicBranding(rawValue: unknown): AppBranding {
     appName: resolveAppName(resolved.app_name),
     tagline: resolved.tagline.trim() || defaults.tagline,
     logoUrl: resolved.logo_url ?? null,
+    defaultTheme: resolved.default_theme ?? "system",
   };
 }
 
@@ -284,6 +293,74 @@ export const getPortalPolicy = cache(async (): Promise<PortalPolicySettings> => 
   } catch (err) {
     console.error(
       "[settings] Unexpected error loading portal_policy:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
+    return defaults;
+  }
+});
+
+/**
+ * Per-request cached loader for `gpa_policy` using the server-only
+ * service-role client. Restricted strictly to `key = 'gpa_policy'`, falling
+ * back to defaults if the row is missing or invalid.
+ */
+export const getGpaPolicy = cache(async (): Promise<GpaPolicySettings> => {
+  const defaults = DEFAULT_SYSTEM_SETTINGS.gpa_policy;
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("system_settings")
+      .select("value")
+      .eq("key", "gpa_policy")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[settings] Failed to load gpa_policy:", error.message);
+      return defaults;
+    }
+
+    if (!data?.value) {
+      return defaults;
+    }
+
+    return resolveStoredSetting("gpa_policy", data.value);
+  } catch (err) {
+    console.error(
+      "[settings] Unexpected error loading gpa_policy:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
+    return defaults;
+  }
+});
+
+/**
+ * Per-request cached loader for `registration_policy` using the server-only
+ * service-role client so anonymous registration checks can evaluate policy
+ * without weakening `system_settings` RLS.
+ */
+export const getRegistrationPolicy = cache(async (): Promise<RegistrationPolicySettings> => {
+  const defaults = DEFAULT_SYSTEM_SETTINGS.registration_policy;
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("system_settings")
+      .select("value")
+      .eq("key", "registration_policy")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[settings] Failed to load registration_policy:", error.message);
+      return defaults;
+    }
+
+    if (!data?.value) {
+      return defaults;
+    }
+
+    return resolveStoredSetting("registration_policy", data.value);
+  } catch (err) {
+    console.error(
+      "[settings] Unexpected error loading registration_policy:",
       err instanceof Error ? err.message : "Unknown error"
     );
     return defaults;

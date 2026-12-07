@@ -7,11 +7,12 @@ export default async function AdminVerificationPage() {
   await requirePermission("students.verify");
   const supabase = await createClient();
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from("students")
     .select("*")
     .in("verification_status", ["pending", "unverified"])
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true })
+    .limit(200);
 
   return (
     <div className="space-y-6">
@@ -21,6 +22,14 @@ export default async function AdminVerificationPage() {
           Review and verify self-registered batch students before granting full portal access.
         </p>
       </div>
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          Unable to load the verification queue right now. Please refresh to try again.
+        </div>
+      )}
       <VerificationQueue initialPending={(data ?? []) as Student[]} />
     </div>
   );

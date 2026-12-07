@@ -20,6 +20,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <AppShell
       mode="admin"
       appName={branding.appName}
+      logoUrl={branding.logoUrl}
       user={{
         fullName: ctx.fullName,
         email: ctx.email,

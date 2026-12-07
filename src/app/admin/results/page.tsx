@@ -6,18 +6,29 @@ export default async function AdminResultsPage() {
   await requirePermission("results.manage");
   const supabase = await createClient();
 
-  const [{ data: students }, { data: modules }, { data: semesters }, { data: results }, { data: scales }] =
-    await Promise.all([
-      supabase.from("students").select("id, registration_number, full_name").order("registration_number"),
-      supabase.from("modules").select("id, code, title, credits").order("code"),
-      supabase.from("semesters").select("id, name").order("semester_number"),
-      supabase
-        .from("results")
-        .select("*, student:students(registration_number, full_name), module:modules(code, title)")
-        .order("updated_at", { ascending: false })
-        .limit(100),
-      supabase.from("grading_scales").select("*").eq("is_default", true).maybeSingle(),
-    ]);
+  const [
+    { data: students, error: studentsErr },
+    { data: modules, error: modulesErr },
+    { data: semesters, error: semestersErr },
+    { data: results, error: resultsErr },
+    { data: scales, error: scalesErr },
+  ] = await Promise.all([
+    supabase
+      .from("students")
+      .select("id, registration_number, full_name")
+      .order("registration_number")
+      .limit(500),
+    supabase.from("modules").select("id, code, title, credits").order("code").limit(500),
+    supabase.from("semesters").select("id, name").order("semester_number").limit(100),
+    supabase
+      .from("results")
+      .select("*, student:students(registration_number, full_name), module:modules(code, title)")
+      .order("updated_at", { ascending: false })
+      .limit(200),
+    supabase.from("grading_scales").select("*").eq("is_default", true).maybeSingle(),
+  ]);
+
+  const hasError = Boolean(studentsErr || modulesErr || semestersErr || resultsErr || scalesErr);
 
   return (
     <div className="space-y-6">
@@ -27,6 +38,15 @@ export default async function AdminResultsPage() {
           Enter module results, validate against configurable grading rules, and control publication.
         </p>
       </div>
+
+      {hasError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          Some results data could not be loaded right now. Please refresh to try again.
+        </div>
+      )}
 
       <ResultsManager
         students={students ?? []}
