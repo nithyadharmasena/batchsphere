@@ -4,11 +4,30 @@ import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import { recordAuditLog } from "@/lib/audit";
 import { adminAcademicsMutationSchema } from "@/lib/validations/schemas";
 
-function mapDbErrorStatus(code?: string): number {
-  if (code === "23505") return 409;
-  if (code === "42501") return 403;
-  if (code === "23503" || code === "23514") return 400;
-  return 500;
+function mapAcademicsError(
+  error: { code?: string; message?: string },
+  entityLabel: string
+): NextResponse {
+  console.error(`[admin/academics] ${entityLabel} error:`, error.message ?? "Unknown error");
+  if (error.code === "23505") {
+    return NextResponse.json(
+      { error: `A ${entityLabel} with that identifier already exists.` },
+      { status: 409 }
+    );
+  }
+  if (error.code === "42501") {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (error.code === "23503" || error.code === "23514") {
+    return NextResponse.json(
+      { error: `Invalid ${entityLabel} reference or constraint value.` },
+      { status: 400 }
+    );
+  }
+  return NextResponse.json(
+    { error: `Failed to save ${entityLabel}.` },
+    { status: 500 }
+  );
 }
 
 export async function POST(request: Request) {
@@ -54,7 +73,7 @@ export async function POST(request: Request) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: mapDbErrorStatus(error.code) });
+      return mapAcademicsError(error, "department");
     }
 
     await recordAuditLog({
@@ -86,7 +105,7 @@ export async function POST(request: Request) {
       .single();
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: mapDbErrorStatus(error.code) });
+      return mapAcademicsError(error, "module");
     }
 
     await recordAuditLog({
@@ -114,7 +133,7 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: mapDbErrorStatus(error.code) });
+    return mapAcademicsError(error, "academic year");
   }
 
   await recordAuditLog({

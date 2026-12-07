@@ -74,6 +74,8 @@ export function AnnouncementsManager({
       setDeptId("");
       setIsPinned(false);
       router.refresh();
+    } catch {
+      toast.error("Network error while publishing announcement");
     } finally {
       setSubmitting(false);
     }
@@ -95,6 +97,8 @@ export function AnnouncementsManager({
       }
       toast.success("Announcement removed");
       router.refresh();
+    } catch {
+      toast.error("Network error while deleting announcement");
     } finally {
       setBusyId(null);
     }
@@ -240,6 +244,7 @@ export function AnnouncementsManager({
                   </p>
                 </div>
                 <Button
+                  type="button"
                   variant="ghost"
                   size="icon"
                   aria-label={`Delete ${item.title}`}

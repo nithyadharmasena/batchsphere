@@ -63,10 +63,10 @@ export function PortalDocumentsClient({
         documents.map((doc) => {
           const isBusy = Boolean(busyIds[doc.id]);
           return (
-            <Card key={doc.id}>
-              <CardContent className="flex items-center justify-between p-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <FileText className="h-5 w-5 shrink-0 text-muted-foreground" />
+            <Card key={doc.id} className="glass-surface">
+              <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <FileText className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{doc.title}</p>
                     <p className="truncate text-xs text-muted-foreground">
@@ -75,12 +75,13 @@ export function PortalDocumentsClient({
                   </div>
                 </div>
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={isBusy}
                   onClick={() => handleDownload(doc.id)}
                 >
-                  <Download className="h-3.5 w-3.5" />
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
                   {isBusy ? "Preparing..." : "Download"}
                 </Button>
               </CardContent>

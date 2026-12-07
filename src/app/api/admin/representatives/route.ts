@@ -40,7 +40,8 @@ export async function POST(request: Request) {
     .maybeSingle();
 
   if (roleErr) {
-    return NextResponse.json({ error: roleErr.message }, { status: 500 });
+    console.error("[admin/representatives] Failed to load role:", roleErr.message);
+    return NextResponse.json({ error: "Failed to load role details." }, { status: 500 });
   }
   if (!role) {
     return NextResponse.json({ error: "Role not found" }, { status: 404 });
@@ -67,8 +68,14 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    const status = error.code === "42501" ? 403 : error.code === "23503" ? 400 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/representatives] Failed to assign role:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (error.code === "23503") {
+      return NextResponse.json({ error: "Invalid profile, role, or department." }, { status: 400 });
+    }
+    return NextResponse.json({ error: "Failed to assign role." }, { status: 500 });
   }
 
   await recordAuditLog({
@@ -118,7 +125,8 @@ export async function DELETE(request: Request) {
     .maybeSingle();
 
   if (readErr) {
-    return NextResponse.json({ error: readErr.message }, { status: 500 });
+    console.error("[admin/representatives] Failed to read assignment:", readErr.message);
+    return NextResponse.json({ error: "Failed to load role assignment." }, { status: 500 });
   }
   if (!existing) {
     return NextResponse.json({ error: "Role assignment not found" }, { status: 404 });
@@ -138,8 +146,11 @@ export async function DELETE(request: Request) {
     .eq("id", parsed.data.id);
 
   if (error) {
-    const status = error.code === "42501" ? 403 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/representatives] Failed to revoke role:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.json({ error: "Failed to revoke role." }, { status: 500 });
   }
 
   await recordAuditLog({
@@ -194,7 +205,8 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (roleErr) {
-    return NextResponse.json({ error: roleErr.message }, { status: 500 });
+    console.error("[admin/representatives] Failed to load role for permission toggle:", roleErr.message);
+    return NextResponse.json({ error: "Failed to load role details." }, { status: 500 });
   }
   if (!role) {
     return NextResponse.json({ error: "Role not found" }, { status: 404 });
@@ -211,15 +223,17 @@ export async function PATCH(request: Request) {
       .from("role_permissions")
       .insert({ role_id, permission_id });
     if (error) {
-      const status =
-        error.code === "23505"
-          ? 409
-          : error.code === "42501"
-            ? 403
-            : error.code === "23503"
-              ? 400
-              : 500;
-      return NextResponse.json({ error: error.message }, { status });
+      console.error("[admin/representatives] Failed to grant role permission:", error.message);
+      if (error.code === "23505") {
+        return NextResponse.json({ error: "Permission is already granted to this role." }, { status: 409 });
+      }
+      if (error.code === "42501") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      if (error.code === "23503") {
+        return NextResponse.json({ error: "Invalid role or permission." }, { status: 400 });
+      }
+      return NextResponse.json({ error: "Failed to grant permission." }, { status: 500 });
     }
   } else {
     const { error } = await supabase
@@ -228,8 +242,11 @@ export async function PATCH(request: Request) {
       .eq("role_id", role_id)
       .eq("permission_id", permission_id);
     if (error) {
-      const status = error.code === "42501" ? 403 : 500;
-      return NextResponse.json({ error: error.message }, { status });
+      console.error("[admin/representatives] Failed to revoke role permission:", error.message);
+      if (error.code === "42501") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      return NextResponse.json({ error: "Failed to revoke permission." }, { status: 500 });
     }
   }
 

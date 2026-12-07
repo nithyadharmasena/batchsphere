@@ -217,6 +217,8 @@ export function CoordinationCalendarClient({
 
       setFormOpen(false);
       router.refresh();
+    } catch {
+      toast.error("Network error while saving calendar event");
     } finally {
       setSaving(false);
     }
@@ -270,6 +272,8 @@ export function CoordinationCalendarClient({
       toast.success(
         `Reminder sent to ${rows.length} representative${rows.length === 1 ? "" : "s"}`
       );
+    } catch {
+      toast.error("Network error while sending representative reminder");
     } finally {
       setSendingReminder(false);
     }
@@ -287,18 +291,19 @@ export function CoordinationCalendarClient({
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={navigatePrev} aria-label="Previous">
-              <ChevronLeft className="h-4 w-4" />
+            <Button type="button" variant="outline" size="sm" onClick={navigatePrev} aria-label="Previous">
+              <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </Button>
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={() => setCursorDateKey(getDateKeyInTimeZone(new Date(), timeZone))}
             >
               Today
             </Button>
-            <Button variant="outline" size="sm" onClick={navigateNext} aria-label="Next">
-              <ChevronRight className="h-4 w-4" />
+            <Button type="button" variant="outline" size="sm" onClick={navigateNext} aria-label="Next">
+              <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>
             <span className="ml-2 text-sm font-semibold">
               {view === "month"
@@ -324,6 +329,7 @@ export function CoordinationCalendarClient({
             {(["month", "week", "day", "agenda"] as CalendarView[]).map((v) => (
               <Button
                 key={v}
+                type="button"
                 size="sm"
                 variant={view === v ? "default" : "outline"}
                 onClick={() => setView(v)}
@@ -333,8 +339,8 @@ export function CoordinationCalendarClient({
               </Button>
             ))}
             {canManageEvents && (
-              <Button size="sm" onClick={() => openCreateModal(cursorDateKey)}>
-                <Plus className="h-3.5 w-3.5" /> Add Activity
+              <Button type="button" size="sm" onClick={() => openCreateModal(cursorDateKey)}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Activity
               </Button>
             )}
           </div>
@@ -344,6 +350,7 @@ export function CoordinationCalendarClient({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            type="button"
             size="sm"
             variant={statusPill === "all" ? "default" : "outline"}
             onClick={() => setStatusPill("all")}
@@ -351,20 +358,23 @@ export function CoordinationCalendarClient({
             All ({items.length})
           </Button>
           <Button
+            type="button"
             size="sm"
             variant={statusPill === "overdue" ? "destructive" : "outline"}
             onClick={() => setStatusPill(statusPill === "overdue" ? "all" : "overdue")}
           >
-            <AlertTriangle className="h-3.5 w-3.5" /> Overdue ({overdueCount})
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> Overdue ({overdueCount})
           </Button>
           <Button
+            type="button"
             size="sm"
             variant={statusPill === "due_soon" ? "default" : "outline"}
             onClick={() => setStatusPill(statusPill === "due_soon" ? "all" : "due_soon")}
           >
-            <Clock className="h-3.5 w-3.5" /> Due in 24h ({dueSoonCount})
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Due in 24h ({dueSoonCount})
           </Button>
           <Button
+            type="button"
             size="sm"
             variant={statusPill === "upcoming" ? "default" : "outline"}
             onClick={() => setStatusPill(statusPill === "upcoming" ? "all" : "upcoming")}
@@ -378,7 +388,7 @@ export function CoordinationCalendarClient({
             aria-label="Filter by category"
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="h-9 rounded-md border bg-background px-3 text-xs"
+            className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
           >
             <option value="all">All Categories</option>
             <option value="meeting">Meeting</option>
@@ -395,7 +405,7 @@ export function CoordinationCalendarClient({
             aria-label="Filter by responsible representative"
             value={repFilter}
             onChange={(e) => setRepFilter(e.target.value)}
-            className="h-9 rounded-md border bg-background px-3 text-xs"
+            className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
           >
             <option value="all">All Representatives</option>
             {representatives.map((rep) => (
@@ -450,11 +460,12 @@ export function CoordinationCalendarClient({
                         {canManageEvents && (
                           <button
                             type="button"
+                            aria-label={`Add activity on ${key}`}
                             onClick={() => openCreateModal(key)}
-                            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground aurora-ring"
                             title="Add activity on this day"
                           >
-                            <Plus className="h-3 w-3" />
+                            <Plus className="h-3 w-3" aria-hidden="true" />
                           </button>
                         )}
                       </div>
@@ -499,7 +510,7 @@ export function CoordinationCalendarClient({
       )}
 
       {view === "week" && (
-        <div className="grid gap-3 md:grid-cols-7">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
           {weekKeys.map((key) => {
             const dayItems = itemsByDateKey.get(key) ?? [];
             const isToday = key === todayKey;
@@ -761,15 +772,17 @@ export function CoordinationCalendarClient({
             <form onSubmit={handleSaveEvent} className="space-y-3">
               <Input
                 required
+                aria-label="Event or deadline title"
                 placeholder="Event or deadline title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
               <div className="grid gap-3 sm:grid-cols-2">
                 <select
+                  aria-label="Event type"
                   value={eventType}
                   onChange={(e) => setEventType(e.target.value as EventTypeValue)}
-                  className="h-9 rounded-md border bg-background px-3 text-sm"
+                  className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
                 >
                   <option value="meeting">Meeting</option>
                   <option value="deadline">Deadline</option>
@@ -779,9 +792,10 @@ export function CoordinationCalendarClient({
                   <option value="social">Social</option>
                 </select>
                 <select
+                  aria-label="Event status"
                   value={status}
                   onChange={(e) => setStatus(e.target.value as EventStatusValue)}
-                  className="h-9 rounded-md border bg-background px-3 text-sm"
+                  className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
                 >
                   <option value="upcoming">Upcoming</option>
                   <option value="ongoing">Ongoing</option>
@@ -792,32 +806,37 @@ export function CoordinationCalendarClient({
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input
                   required
+                  aria-label="Start time"
                   type="datetime-local"
                   value={startTime}
                   onChange={(e) => setStartTime(e.target.value)}
                 />
                 <Input
                   required
+                  aria-label="End time"
                   type="datetime-local"
                   value={endTime}
                   onChange={(e) => setEndTime(e.target.value)}
                 />
               </div>
               <Input
+                aria-label="Venue or location"
                 placeholder="Venue / Location"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
               />
               <Input
+                aria-label="Meeting URL"
                 placeholder="Meeting URL (optional)"
                 value={meetingUrl}
                 onChange={(e) => setMeetingUrl(e.target.value)}
               />
               <div className="grid gap-3 sm:grid-cols-2">
                 <select
+                  aria-label="Assigned representative"
                   value={responsibleRepId}
                   onChange={(e) => setResponsibleRepId(e.target.value)}
-                  className="h-9 rounded-md border bg-background px-3 text-sm"
+                  className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
                 >
                   <option value="">No assigned representative</option>
                   {representatives.map((rep) => (
@@ -827,9 +846,10 @@ export function CoordinationCalendarClient({
                   ))}
                 </select>
                 <select
+                  aria-label="Document attachment"
                   value={attachmentDocumentId}
                   onChange={(e) => setAttachmentDocumentId(e.target.value)}
-                  className="h-9 rounded-md border bg-background px-3 text-sm"
+                  className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
                 >
                   <option value="">No document attachment</option>
                   {documents.map((doc) => (
@@ -840,6 +860,7 @@ export function CoordinationCalendarClient({
                 </select>
               </div>
               <Textarea
+                aria-label="Event description or notes"
                 placeholder="Agenda, instructions, or coordination notes..."
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}

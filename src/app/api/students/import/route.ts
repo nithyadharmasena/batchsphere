@@ -4,14 +4,26 @@ import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import { validateStudentImportRows } from "@/lib/import/csv-students";
 import { recordAuditLog } from "@/lib/audit";
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  getClientIp,
+} from "@/lib/security/rate-limit";
 import type { VerificationStatus } from "@/types/database";
 
 const IN_CHUNK_SIZE = 200;
 
+const importRowRecordSchema = z
+  .record(z.unknown())
+  .refine((row) => Object.keys(row).length <= 30, "Too many columns in import row");
+
 const importRequestSchema = z.object({
-  filename: z.string().trim().min(1).max(255).optional().default("import.csv"),
+  filename: z.string().trim().min(1).max(255).refine(
+    (name) => !/[\\/\u0000-\u001F\u007F]/.test(name) && /\.(csv|xlsx|xls)$/i.test(name),
+    "Invalid import filename. Supported extensions: .csv, .xlsx, .xls"
+  ).optional().default("import.csv"),
   rows: z
-    .array(z.record(z.unknown()))
+    .array(importRowRecordSchema)
     .min(1, "No rows provided")
     .max(2000, "Maximum 2000 rows per import batch"),
 });
@@ -31,6 +43,14 @@ export async function POST(request: Request) {
   }
   if (!hasPermission(ctx, "students.import_export")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const rateLimit = checkRateLimit(`students-import:${ctx.userId}:${getClientIp(request)}`, {
+    limit: 10,
+    windowMs: 60_000,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(rateLimit, "Too many import requests. Please wait before retrying.");
   }
 
   let rawBody: unknown;
@@ -168,10 +188,38 @@ export async function POST(request: Request) {
     const { error: insertError } = await supabase.from("students").insert(insertPayload);
     if (insertError) {
       console.error("[students/import] Student insert failed:", insertError.message);
-      return NextResponse.json({ error: insertError.message }, { status: 500 });
+      const status =
+        insertError.code === "23505"
+          ? 409
+          : insertError.code === "42501"
+            ? 403
+            : insertError.code === "23503"
+              ? 400
+              : 500;
+      const clientMessage =
+        status === 409
+          ? "One or more student records already exist."
+          : status === 403
+            ? "Forbidden"
+            : status === 400
+              ? "Invalid student or department data in import."
+              : "Failed to import student records.";
+      return NextResponse.json({ error: clientMessage }, { status });
     }
     importedCount = insertPayload.length;
   }
+
+  await recordAuditLog({
+    actorId: ctx.userId,
+    action: "BULK_IMPORT_STUDENTS",
+    entityType: "student",
+    newValues: {
+      filename,
+      imported: importedCount,
+      duplicates: validation.duplicates.length,
+      errors: validation.errors.length,
+    },
+  });
 
   const { error: batchError } = await supabase.from("student_import_batches").insert({
     filename,
@@ -199,18 +247,6 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
-
-  await recordAuditLog({
-    actorId: ctx.userId,
-    action: "BULK_IMPORT_STUDENTS",
-    entityType: "student",
-    newValues: {
-      filename,
-      imported: importedCount,
-      duplicates: validation.duplicates.length,
-      errors: validation.errors.length,
-    },
-  });
 
   return NextResponse.json({
     imported: importedCount,

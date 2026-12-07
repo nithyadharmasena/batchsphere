@@ -15,7 +15,7 @@ export default async function AdminAuditLogsPage() {
   await requirePermission("audit_logs.view");
   const supabase = await createClient();
 
-  const { data: logs } = await supabase
+  const { data: logs, error } = await supabase
     .from("audit_logs")
     .select("*, actor:profiles(full_name, email)")
     .order("created_at", { ascending: false })
@@ -29,6 +29,15 @@ export default async function AdminAuditLogsPage() {
           Immutable log of administrative operations, role changes, and data imports.
         </p>
       </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          Unable to load audit logs right now. Please refresh to try again.
+        </div>
+      )}
 
       <Table>
         <TableHeader>
@@ -51,19 +60,20 @@ export default async function AdminAuditLogsPage() {
               const actor = log.actor as unknown as { full_name?: string; email?: string } | null;
               return (
                 <TableRow key={log.id}>
-                  <TableCell className="text-xs text-muted-foreground">
+                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                     {formatDateTime(log.created_at)}
                   </TableCell>
                   <TableCell className="text-sm">
                     {actor?.full_name ?? actor?.email ?? "System"}
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="whitespace-nowrap">
                     <Badge variant="outline" className="font-mono text-xs">
                       {log.action}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-xs capitalize text-muted-foreground">
-                    {log.entity_type} {log.entity_id ? `(${log.entity_id.slice(0, 8)})` : ""}
+                  <TableCell className="whitespace-nowrap text-xs capitalize text-muted-foreground">
+                    {log.entity_type.replace(/_/g, " ")}{" "}
+                    {log.entity_id ? `(${log.entity_id.slice(0, 8)})` : ""}
                   </TableCell>
                 </TableRow>
               );

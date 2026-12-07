@@ -49,8 +49,8 @@ export default async function AdminAnalyticsPage() {
             Live breakdown of student status, department distribution, and published results.
           </p>
         </div>
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-destructive">
+        <Card className="glass-surface">
+          <CardContent role="alert" className="py-10 text-center text-sm text-destructive">
             Failed to load analytics summary: {error?.message ?? "No analytics data available."}
           </CardContent>
         </Card>
@@ -81,7 +81,7 @@ export default async function AdminAnalyticsPage() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
+        <Card className="glass-surface">
           <CardHeader>
             <CardTitle className="text-sm">Student Status Breakdown</CardTitle>
             <CardDescription>{summary.total_students} total students</CardDescription>
@@ -102,7 +102,7 @@ export default async function AdminAnalyticsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="glass-surface">
           <CardHeader>
             <CardTitle className="text-sm">Verification Breakdown</CardTitle>
             <CardDescription>Portal registration status</CardDescription>
@@ -123,29 +123,41 @@ export default async function AdminAnalyticsPage() {
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="glass-surface">
           <CardHeader>
             <CardTitle className="text-sm">Department Enrollment vs Capacity</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 text-sm">
+          <CardContent className="space-y-3 text-sm">
             {departments.length === 0 ? (
               <p className="text-xs text-muted-foreground">No departments configured.</p>
             ) : (
-              departments.map((d) => (
-                <div key={d.id} className="flex justify-between gap-2">
-                  <span className="truncate text-muted-foreground">
-                    {d.code} — {d.name}
-                  </span>
-                  <span className="shrink-0 font-semibold tabular-nums">
-                    {d.student_count} / {d.capacity}
-                  </span>
-                </div>
-              ))
+              departments.map((d) => {
+                const pct =
+                  d.capacity > 0 ? Math.min(100, Math.round((d.student_count / d.capacity) * 100)) : 0;
+                return (
+                  <div key={d.id} className="space-y-1">
+                    <div className="flex justify-between gap-2 text-xs">
+                      <span className="truncate text-muted-foreground">
+                        {d.code} — {d.name}
+                      </span>
+                      <span className="shrink-0 font-semibold tabular-nums">
+                        {d.student_count} / {d.capacity}
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className="h-full bg-gradient-to-r from-aurora-violet to-aurora-cyan"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })
             )}
           </CardContent>
         </Card>
 
-        <Card>
+        <Card className="glass-surface">
           <CardHeader>
             <CardTitle className="text-sm">Results & GPA Summary</CardTitle>
             <CardDescription>

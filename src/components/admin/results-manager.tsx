@@ -96,6 +96,8 @@ export function ResultsManager({
       setSemesterId(semesters[0]?.id ?? "");
       setMarks("");
       router.refresh();
+    } catch {
+      toast.error("Network error while saving result");
     } finally {
       setSaving(false);
     }
@@ -117,71 +119,90 @@ export function ResultsManager({
       }
       toast.success(!current ? "Result published to student" : "Result unpublished");
       router.refresh();
+    } catch {
+      toast.error("Network error while updating result status");
     } finally {
       setBusyId(null);
     }
   };
 
+  const missingPrereqs = students.length === 0 || modules.length === 0 || semesters.length === 0;
+
   return (
     <div className="space-y-6">
-      <Card>
+      <Card className="glass-surface">
         <CardHeader>
           <CardTitle className="text-base">Record Module Result</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSaveResult} className="grid gap-3 sm:grid-cols-5">
-            <select
-              value={studentId}
-              onChange={(e) => setStudentId(e.target.value)}
-              className="h-9 rounded-md border bg-background px-3 text-sm"
-            >
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.registration_number} — {s.full_name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={moduleId}
-              onChange={(e) => setModuleId(e.target.value)}
-              className="h-9 rounded-md border bg-background px-3 text-sm"
-            >
-              {modules.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.code} — {m.title}
-                </option>
-              ))}
-            </select>
-            <select
-              value={semesterId}
-              onChange={(e) => setSemesterId(e.target.value)}
-              className="h-9 rounded-md border bg-background px-3 text-sm"
-            >
-              {semesters.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-            <div className="flex items-center gap-2">
-              <Input
-                required
-                type="number"
-                min={0}
-                max={100}
-                step="0.1"
-                placeholder="0-100"
-                value={marks}
-                onChange={(e) => setMarks(e.target.value)}
-              />
-              <Badge variant="outline" className="shrink-0">
-                {preview ? `${preview.grade} (${preview.gradePoint})` : "Invalid"}
-              </Badge>
-            </div>
-            <Button type="submit" disabled={saving || !isValidMarks}>
-              <Plus className="h-3.5 w-3.5" /> {saving ? "Saving..." : "Save Draft"}
-            </Button>
-          </form>
+          {missingPrereqs ? (
+            <p className="text-sm text-muted-foreground">
+              Add at least one student, module, and semester before recording results.
+            </p>
+          ) : (
+            <form onSubmit={handleSaveResult} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <select
+                aria-label="Student"
+                value={studentId}
+                onChange={(e) => setStudentId(e.target.value)}
+                className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+              >
+                {students.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.registration_number} — {s.full_name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Module"
+                value={moduleId}
+                onChange={(e) => setModuleId(e.target.value)}
+                className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+              >
+                {modules.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.code} — {m.title}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Semester"
+                value={semesterId}
+                onChange={(e) => setSemesterId(e.target.value)}
+                className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+              >
+                {semesters.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <div className="flex items-center gap-2">
+                <Input
+                  required
+                  aria-label="Marks out of 100"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.1"
+                  placeholder="0-100"
+                  value={marks}
+                  onChange={(e) => setMarks(e.target.value)}
+                />
+                <Badge variant="outline" className="shrink-0">
+                  {preview
+                    ? `${preview.grade} (${preview.gradePoint})`
+                    : marks.trim() === ""
+                      ? "—"
+                      : "Invalid"}
+                </Badge>
+              </div>
+              <Button type="submit" disabled={saving || !isValidMarks}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />{" "}
+                {saving ? "Saving..." : "Save Draft"}
+              </Button>
+            </form>
+          )}
         </CardContent>
       </Card>
 
@@ -199,38 +220,39 @@ export function ResultsManager({
         <TableBody>
           {initialResults.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+              <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
                 No results recorded yet.
               </TableCell>
             </TableRow>
           ) : (
             initialResults.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="font-mono text-xs">
+                <TableCell className="whitespace-nowrap font-mono text-xs">
                   {r.student?.registration_number} — {r.student?.full_name}
                 </TableCell>
                 <TableCell>
                   {r.module?.code} · {r.module?.title}
                 </TableCell>
-                <TableCell>{r.marks ?? "—"}</TableCell>
-                <TableCell>
+                <TableCell className="tabular-nums">{r.marks ?? "—"}</TableCell>
+                <TableCell className="whitespace-nowrap">
                   <Badge variant="secondary">
                     {r.grade} ({r.grade_point})
                   </Badge>
                 </TableCell>
-                <TableCell>
+                <TableCell className="whitespace-nowrap">
                   <Badge variant={r.is_published ? "success" : "warning"}>
                     {r.is_published ? "Published" : "Draft"}
                   </Badge>
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="whitespace-nowrap text-right">
                   <Button
+                    type="button"
                     size="sm"
                     variant="outline"
                     disabled={busyId === r.id}
                     onClick={() => void togglePublish(r.id, r.is_published)}
                   >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                     {r.is_published ? "Unpublish" : "Publish"}
                   </Button>
                 </TableCell>

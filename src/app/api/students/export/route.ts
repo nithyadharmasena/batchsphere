@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
+import { recordAuditLog } from "@/lib/audit";
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  getClientIp,
+} from "@/lib/security/rate-limit";
 
 const EXPORT_CHUNK_SIZE = 1000;
 const FORMULA_TRIGGER_RE = /^[=+\-@\t\r]/;
@@ -15,13 +21,21 @@ function escapeCsv(val: unknown): string {
     : str;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const ctx = await getAuthContext();
   if (!ctx) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   }
   if (!hasPermission(ctx, "students.import_export")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const rateLimit = checkRateLimit(`students-export:${ctx.userId}:${getClientIp(request)}`, {
+    limit: 15,
+    windowMs: 60_000,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(rateLimit, "Too many export requests. Please try again shortly.");
   }
 
   const supabase = await createClient();
@@ -46,7 +60,11 @@ export async function GET() {
       .range(from, from + EXPORT_CHUNK_SIZE - 1);
 
     if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+      console.error("[students/export] Failed to load students:", error.message);
+      return NextResponse.json(
+        { error: "Failed to export student records." },
+        { status: 500 }
+      );
     }
 
     const batch = data ?? [];
@@ -86,10 +104,22 @@ export async function GET() {
     }),
   ];
 
+  const auditResult = await recordAuditLog({
+    actorId: ctx.userId,
+    action: "EXPORT_STUDENTS",
+    entityType: "student",
+    newValues: { exported_count: allStudents.length },
+  });
+  if (!auditResult.ok) {
+    console.warn("[students/export] Audit log failed:", auditResult.error);
+  }
+
   return new NextResponse(lines.join("\n"), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="batchsphere-students-${new Date().toISOString().slice(0, 10)}.csv"`,
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

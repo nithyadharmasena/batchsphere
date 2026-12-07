@@ -4,6 +4,11 @@ import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import { getPortalPolicy } from "@/lib/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  getClientIp,
+} from "@/lib/security/rate-limit";
 
 const uuidSchema = z.string().uuid();
 
@@ -42,12 +47,20 @@ function canAccessDocument({
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
   const ctx = await getAuthContext();
   if (!ctx) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+
+  const rateLimit = checkRateLimit(`documents-download:${ctx.userId}:${getClientIp(request)}`, {
+    limit: 60,
+    windowMs: 60_000,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(rateLimit, "Too many download requests. Please try again shortly.");
   }
 
   const { id } = await context.params;

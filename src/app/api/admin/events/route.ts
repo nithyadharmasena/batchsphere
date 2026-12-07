@@ -49,8 +49,14 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    const status = error.code === "42501" ? 403 : error.code === "23514" ? 400 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/events] Failed to create event:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (error.code === "23514") {
+      return NextResponse.json({ error: "Invalid event schedule or details." }, { status: 400 });
+    }
+    return NextResponse.json({ error: "Failed to schedule event." }, { status: 500 });
   }
 
   await recordAuditLog({

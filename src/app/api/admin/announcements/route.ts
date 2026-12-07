@@ -49,8 +49,14 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    const status = error.code === "42501" ? 403 : error.code === "23503" ? 400 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/announcements] Failed to create announcement:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (error.code === "23503") {
+      return NextResponse.json({ error: "Invalid target department." }, { status: 400 });
+    }
+    return NextResponse.json({ error: "Failed to create announcement." }, { status: 500 });
   }
 
   await recordAuditLog({
@@ -107,8 +113,11 @@ export async function DELETE(request: Request) {
     .maybeSingle();
 
   if (error) {
-    const status = error.code === "42501" ? 403 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/announcements] Failed to delete announcement:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.json({ error: "Failed to delete announcement." }, { status: 500 });
   }
 
   if (!deleted) {

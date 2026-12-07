@@ -34,6 +34,7 @@ export default async function PortalLayout({ children }: { children: React.React
     <AppShell
       mode="portal"
       appName={branding.appName}
+      logoUrl={branding.logoUrl}
       user={{
         fullName: ctx.fullName,
         email: ctx.email,

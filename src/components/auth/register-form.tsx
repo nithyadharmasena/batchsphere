@@ -19,6 +19,7 @@ export function RegisterForm({ appName = "BatchSphere" }: { appName?: string }) 
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     setErrorMessage(null);
     setLoading(true);
     try {
@@ -79,9 +80,12 @@ export function RegisterForm({ appName = "BatchSphere" }: { appName?: string }) 
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/20 px-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="space-y-1 text-center">
+    <div className="flex min-h-screen items-center justify-center bg-transparent px-4 py-10">
+      <Card className="glass-surface w-full max-w-md border">
+        <CardHeader className="space-y-1.5 text-center">
+          <div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-aurora-violet via-aurora-blue to-aurora-cyan text-sm font-bold text-white shadow-sm">
+            B
+          </div>
           <CardTitle className="text-xl">Join {appName}</CardTitle>
           <CardDescription>Register your batch student profile</CardDescription>
         </CardHeader>
@@ -95,38 +99,53 @@ export function RegisterForm({ appName = "BatchSphere" }: { appName?: string }) 
                 {errorMessage}
               </div>
             )}
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Full Name</label>
+            <div className="space-y-1.5">
+              <label htmlFor="register-full-name" className="block text-xs font-medium">
+                Full Name
+              </label>
               <Input
+                id="register-full-name"
+                autoComplete="name"
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
                 placeholder="Jane Doe"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Registration Number</label>
+            <div className="space-y-1.5">
+              <label htmlFor="register-reg-number" className="block text-xs font-medium">
+                Registration Number
+              </label>
               <Input
+                id="register-reg-number"
                 required
                 value={regNumber}
                 onChange={(e) => setRegNumber(e.target.value)}
                 placeholder="EG/2024/0001"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">University Email</label>
+            <div className="space-y-1.5">
+              <label htmlFor="register-email" className="block text-xs font-medium">
+                University Email
+              </label>
               <Input
+                id="register-email"
                 type="email"
+                autoComplete="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="student@university.edu"
               />
             </div>
-            <div className="space-y-1">
-              <label className="text-xs font-medium">Password</label>
+            <div className="space-y-1.5">
+              <label htmlFor="register-password" className="block text-xs font-medium">
+                Password
+              </label>
               <Input
+                id="register-password"
                 type="password"
+                autoComplete="new-password"
                 required
                 minLength={8}
                 value={password}
@@ -140,7 +159,10 @@ export function RegisterForm({ appName = "BatchSphere" }: { appName?: string }) 
           </form>
           <p className="mt-4 text-center text-xs text-muted-foreground">
             Already registered?{" "}
-            <Link href="/login" className="font-medium text-primary hover:underline">
+            <Link
+              href="/login"
+              className="font-medium text-primary hover:underline aurora-ring rounded"
+            >
               Sign in
             </Link>
           </p>

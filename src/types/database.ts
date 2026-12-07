@@ -36,6 +36,8 @@ export type Department = {
   hod_name: string | null;
   description: string;
   is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
 };
 
 export type Student = {
@@ -57,6 +59,7 @@ export type Student = {
   bio: string;
   address: string | null;
   emergency_contact: string | null;
+  metadata?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 };

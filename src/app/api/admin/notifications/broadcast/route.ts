@@ -3,6 +3,11 @@ import { z } from "zod";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recordAuditLog } from "@/lib/audit";
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  getClientIp,
+} from "@/lib/security/rate-limit";
 
 const PROFILE_CHUNK_SIZE = 500;
 
@@ -30,6 +35,17 @@ export async function POST(request: Request) {
   }
   if (!hasPermission(ctx, "notifications.send")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const rateLimit = checkRateLimit(`notifications-broadcast:${ctx.userId}:${getClientIp(request)}`, {
+    limit: 5,
+    windowMs: 60_000,
+  });
+  if (!rateLimit.allowed) {
+    return createRateLimitResponse(
+      rateLimit,
+      "Too many broadcast notifications sent. Please wait a minute before sending another."
+    );
   }
 
   let rawBody: unknown;

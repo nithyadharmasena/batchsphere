@@ -40,7 +40,8 @@ export async function POST(request: Request) {
   ]);
 
   if (modErr) {
-    return NextResponse.json({ error: modErr.message }, { status: 500 });
+    console.error("[admin/results] Failed to load module:", modErr.message);
+    return NextResponse.json({ error: "Failed to load selected module." }, { status: 500 });
   }
   if (!mod) {
     return NextResponse.json({ error: "Selected module not found" }, { status: 404 });
@@ -70,8 +71,17 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    const status = error.code === "42501" ? 403 : error.code === "23503" ? 400 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/results] Failed to upsert result:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (error.code === "23503") {
+      return NextResponse.json(
+        { error: "Invalid student, module, or semester reference." },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json({ error: "Failed to save result." }, { status: 500 });
   }
 
   await recordAuditLog({
@@ -117,7 +127,8 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (readErr) {
-    return NextResponse.json({ error: readErr.message }, { status: 500 });
+    console.error("[admin/results] Failed to load result:", readErr.message);
+    return NextResponse.json({ error: "Failed to load result." }, { status: 500 });
   }
   if (!existing) {
     return NextResponse.json({ error: "Result not found" }, { status: 404 });
@@ -137,8 +148,11 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) {
-    const status = error.code === "42501" ? 403 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/results] Failed to update publish state:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.json({ error: "Failed to update result status." }, { status: 500 });
   }
 
   await recordAuditLog({
