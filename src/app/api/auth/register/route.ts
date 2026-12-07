@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { mergeAndValidateSetting } from "@/lib/settings";
 import { studentRegistrationSchema } from "@/lib/validations/schemas";
 
 const NEUTRAL_CONFIRMATION_MESSAGE =
   "If this email is eligible, a confirmation link has been sent. Please check your inbox.";
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
 
 function resolveCanonicalOrigin(requestUrl: string): string {
   const configured = process.env.NEXT_PUBLIC_SITE_URL?.trim();
@@ -47,11 +52,45 @@ export async function POST(request: Request) {
   const { fullName, registrationNumber, email, password } = parsed.data;
   const admin = createAdminClient();
 
-  const { data: existingByReg, error: regCheckError } = await admin
+  const { data: policyRow, error: policyError } = await admin
+    .from("system_settings")
+    .select("value")
+    .eq("key", "registration_policy")
+    .maybeSingle();
+
+  if (policyError) {
+    console.error("[auth/register] Failed to load registration_policy:", policyError.message);
+    return NextResponse.json(
+      { error: "Unable to process registration right now." },
+      { status: 500 }
+    );
+  }
+
+  const policy = mergeAndValidateSetting("registration_policy", policyRow?.value).value;
+
+  if (!policy.allow_self_registration) {
+    return NextResponse.json(
+      { error: "Self-registration is currently disabled." },
+      { status: 403 }
+    );
+  }
+
+  const allowedDomains = policy.allowed_email_domains
+    .map((d) => d.trim().toLowerCase())
+    .filter(Boolean);
+  const emailDomain = email.split("@")[1]?.toLowerCase() ?? "";
+  if (allowedDomains.length > 0 && !allowedDomains.includes(emailDomain)) {
+    return NextResponse.json(
+      { error: "Registration is restricted to approved university email domains." },
+      { status: 403 }
+    );
+  }
+
+  const { data: existingByRegRows, error: regCheckError } = await admin
     .from("students")
     .select("id, email, profile_id")
-    .eq("registration_number", registrationNumber)
-    .maybeSingle();
+    .ilike("registration_number", escapeLikePattern(registrationNumber))
+    .limit(1);
 
   if (regCheckError) {
     console.error("[auth/register] Registration number check failed:", regCheckError.message);
@@ -61,13 +100,15 @@ export async function POST(request: Request) {
     );
   }
 
+  const existingByReg = existingByRegRows?.[0] ?? null;
+
   if (
     existingByReg &&
     (existingByReg.profile_id !== null || existingByReg.email.toLowerCase() !== email)
   ) {
     return NextResponse.json(
-      { error: "This registration number is already registered." },
-      { status: 409 }
+      { ok: true, message: NEUTRAL_CONFIRMATION_MESSAGE },
+      { status: 200 }
     );
   }
 
@@ -91,6 +132,12 @@ export async function POST(request: Request) {
       code: signUpError.code ?? null,
       message: signUpError.message,
     });
+    if (signUpError.code === "user_already_exists") {
+      return NextResponse.json(
+        { ok: true, message: NEUTRAL_CONFIRMATION_MESSAGE },
+        { status: 200 }
+      );
+    }
     return NextResponse.json({ error: signUpError.message }, { status: 400 });
   }
 
@@ -132,40 +179,54 @@ export async function POST(request: Request) {
   }
 
   const newUserId = data.user.id;
+  const isEmailConfirmed = Boolean(data.user.email_confirmed_at);
   let createdStudentId: string | null = null;
 
   try {
-    const { data: existingByEmail, error: emailLookupError } = await admin
+    const { data: existingByEmailRows, error: emailLookupError } = await admin
       .from("students")
-      .select("id, profile_id, status, verification_status")
-      .eq("email", email)
-      .maybeSingle();
+      .select("id, profile_id, registration_number, status, verification_status")
+      .ilike("email", escapeLikePattern(email))
+      .limit(1);
 
     if (emailLookupError) {
       throw emailLookupError;
     }
 
-    if (existingByEmail) {
-      if (existingByEmail.profile_id === newUserId) {
-        // Already linked atomically by handle_new_user(); preserve pre-imported statuses.
-      } else if (existingByEmail.profile_id === null) {
-        const { data: linkedRow, error: linkError } = await admin
-          .from("students")
-          .update({ profile_id: newUserId })
-          .eq("id", existingByEmail.id)
-          .is("profile_id", null)
-          .select("id")
-          .maybeSingle();
+    const existingByEmail = existingByEmailRows?.[0] ?? null;
 
-        if (linkError) {
-          throw linkError;
-        }
-        if (!linkedRow) {
-          const conflictErr = new Error("Student record was linked concurrently.") as Error & {
-            code?: string;
-          };
-          conflictErr.code = "23505";
-          throw conflictErr;
+    if (existingByEmail) {
+      if (existingByEmail.registration_number.toLowerCase() !== registrationNumber.toLowerCase()) {
+        const conflictErr = new Error(
+          "Email matches an existing student record with a different registration number."
+        ) as Error & { code?: string };
+        conflictErr.code = "23505";
+        throw conflictErr;
+      }
+
+      if (existingByEmail.profile_id === newUserId) {
+        // Already linked atomically by handle_new_user() when confirmed; preserve pre-imported statuses.
+      } else if (existingByEmail.profile_id === null) {
+        // Defer linking unconfirmed users to email verification (on_auth_user_confirmed + /auth/callback)
+        if (isEmailConfirmed) {
+          const { data: linkedRow, error: linkError } = await admin
+            .from("students")
+            .update({ profile_id: newUserId })
+            .eq("id", existingByEmail.id)
+            .is("profile_id", null)
+            .select("id")
+            .maybeSingle();
+
+          if (linkError) {
+            throw linkError;
+          }
+          if (!linkedRow) {
+            const conflictErr = new Error("Student record was linked concurrently.") as Error & {
+              code?: string;
+            };
+            conflictErr.code = "23505";
+            throw conflictErr;
+          }
         }
       } else {
         const conflictErr = new Error("Student record belongs to another user.") as Error & {
@@ -254,8 +315,8 @@ export async function POST(request: Request) {
     const pgCode = (err as { code?: string } | null)?.code;
     if (pgCode === "23505") {
       return NextResponse.json(
-        { error: "This registration number is already registered." },
-        { status: 409 }
+        { ok: true, message: NEUTRAL_CONFIRMATION_MESSAGE },
+        { status: 200 }
       );
     }
 

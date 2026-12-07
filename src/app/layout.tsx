@@ -17,17 +17,19 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const branding = await getAppBranding();
+
   return (
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${mono.variable}`}>
       <body className="min-h-screen font-sans">
         <ThemeProvider
           attribute="class"
-          defaultTheme="system"
+          defaultTheme={branding.defaultTheme}
           enableSystem
           disableTransitionOnChange
         >

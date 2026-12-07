@@ -965,6 +965,42 @@ export type Database = {
           },
         ];
       };
+      survey_submissions: {
+        Row: {
+          id: string;
+          survey_id: string;
+          respondent_id: string;
+          submitted_at: string;
+        };
+        Insert: {
+          id?: string;
+          survey_id: string;
+          respondent_id: string;
+          submitted_at?: string;
+        };
+        Update: {
+          id?: string;
+          survey_id?: string;
+          respondent_id?: string;
+          submitted_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "survey_submissions_survey_id_fkey";
+            columns: ["survey_id"];
+            isOneToOne: false;
+            referencedRelation: "surveys";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "survey_submissions_respondent_id_fkey";
+            columns: ["respondent_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       events: {
         Row: {
           id: string;
@@ -1148,6 +1184,8 @@ export type Database = {
           status: string;
           score: number | null;
           feedback: string | null;
+          graded_by: string | null;
+          graded_at: string | null;
           submitted_at: string;
         };
         Insert: {
@@ -1159,6 +1197,8 @@ export type Database = {
           status?: string;
           score?: number | null;
           feedback?: string | null;
+          graded_by?: string | null;
+          graded_at?: string | null;
           submitted_at?: string;
         };
         Update: {
@@ -1170,6 +1210,8 @@ export type Database = {
           status?: string;
           score?: number | null;
           feedback?: string | null;
+          graded_by?: string | null;
+          graded_at?: string | null;
           submitted_at?: string;
         };
         Relationships: [
@@ -1185,6 +1227,13 @@ export type Database = {
             columns: ["student_id"];
             isOneToOne: false;
             referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "task_submissions_graded_by_fkey";
+            columns: ["graded_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
             referencedColumns: ["id"];
           },
         ];
@@ -1491,6 +1540,53 @@ export type Database = {
           target_profile_id: string;
           target_email: string;
         };
+        Returns: Json;
+      };
+      can_access_document: {
+        Args: {
+          doc_visibility: string;
+        };
+        Returns: boolean;
+      };
+      portal_allows_unverified_announcements: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
+      };
+      save_department_allocation_simulation: {
+        Args: {
+          p_cycle_id: string;
+          p_allocations: Json;
+        };
+        Returns: Json;
+      };
+      approve_department_allocation_cycle: {
+        Args: {
+          p_cycle_id: string;
+        };
+        Returns: Json;
+      };
+      publish_department_allocation_cycle: {
+        Args: {
+          p_cycle_id: string;
+        };
+        Returns: Json;
+      };
+      replace_department_preferences: {
+        Args: {
+          p_cycle_id: string;
+          p_department_ids: string[];
+        };
+        Returns: undefined;
+      };
+      submit_survey_responses: {
+        Args: {
+          p_survey_id: string;
+          p_answers: Json;
+        };
+        Returns: Json;
+      };
+      get_admin_analytics_summary: {
+        Args: Record<PropertyKey, never>;
         Returns: Json;
       };
     };

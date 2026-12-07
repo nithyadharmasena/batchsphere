@@ -3,7 +3,6 @@
 import * as React from "react";
 import { toast } from "sonner";
 import { Bell, Send } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -15,7 +14,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-export function NotificationsSender({ recipientIds }: { recipientIds: string[] }) {
+export function NotificationsSender({
+  recipientCount,
+  recipientIds,
+}: {
+  recipientCount?: number;
+  recipientIds?: string[];
+}) {
+  const effectiveCount = recipientCount ?? recipientIds?.length ?? 0;
   const [title, setTitle] = React.useState("");
   const [body, setBody] = React.useState("");
   const [type, setType] = React.useState("info");
@@ -23,24 +29,45 @@ export function NotificationsSender({ recipientIds }: { recipientIds: string[] }
 
   const handleBroadcast = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (recipientIds.length === 0) {
+    if (sending) return;
+    if (effectiveCount === 0) {
       return toast.error("No registered user profiles to notify.");
     }
+
+    const trimmedTitle = title.trim();
+    const trimmedBody = body.trim();
+    if (!trimmedTitle || !trimmedBody) {
+      return toast.error("Notification title and message are required.");
+    }
+
     setSending(true);
     try {
-      const supabase = createClient();
-      const rows = recipientIds.map((id) => ({
-        recipient_id: id,
-        title: title.trim(),
-        body: body.trim(),
-        type,
-        link_url: "/portal/notifications",
-      }));
-      const { error } = await supabase.from("notifications").insert(rows);
-      if (error) return toast.error(error.message);
-      toast.success(`Notification sent to ${rows.length} users`);
+      const res = await fetch("/api/admin/notifications/broadcast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: trimmedTitle,
+          body: trimmedBody,
+          type,
+        }),
+      });
+
+      const result = (await res.json().catch(() => null)) as
+        | { ok?: boolean; sentCount?: number; error?: string }
+        | null;
+
+      if (!res.ok || !result?.ok) {
+        return toast.error(result?.error ?? "Failed to send broadcast notification.");
+      }
+
+      toast.success(`Notification sent to ${result.sentCount ?? effectiveCount} users`);
       setTitle("");
       setBody("");
+      setType("info");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to send broadcast notification."
+      );
     } finally {
       setSending(false);
     }
@@ -56,7 +83,7 @@ export function NotificationsSender({ recipientIds }: { recipientIds: string[] }
           <div>
             <CardTitle className="text-base">Broadcast Notification</CardTitle>
             <CardDescription className="text-xs">
-              Deliver an in-app notification to all {recipientIds.length} active batch accounts.
+              Deliver an in-app notification to all {effectiveCount} active batch accounts.
             </CardDescription>
           </div>
         </div>
@@ -73,6 +100,7 @@ export function NotificationsSender({ recipientIds }: { recipientIds: string[] }
             <Input
               id="notification-title"
               required
+              maxLength={200}
               placeholder="Notification Title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -89,6 +117,7 @@ export function NotificationsSender({ recipientIds }: { recipientIds: string[] }
             <Textarea
               id="notification-message"
               required
+              maxLength={2000}
               placeholder="Notification message..."
               value={body}
               onChange={(e) => setBody(e.target.value)}

@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -17,8 +16,22 @@ interface Props {
   modules: Array<{ id: string; code: string; title: string; credits: number; is_core: boolean }>;
 }
 
+async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: string };
+    return body.error ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function AcademicsManager({ academicYears, semesters, departments, modules }: Props) {
   const router = useRouter();
+  const defaultSemesterId = React.useMemo(
+    () => semesters.find((s) => s.is_current)?.id ?? semesters[0]?.id ?? "",
+    [semesters]
+  );
+
   const [deptCode, setDeptCode] = React.useState("");
   const [deptName, setDeptName] = React.useState("");
   const [deptCap, setDeptCap] = React.useState("60");
@@ -26,55 +39,121 @@ export function AcademicsManager({ academicYears, semesters, departments, module
   const [modCode, setModCode] = React.useState("");
   const [modTitle, setModTitle] = React.useState("");
   const [modCredits, setModCredits] = React.useState("3");
+  const [modSemesterId, setModSemesterId] = React.useState(defaultSemesterId);
 
   const [yearName, setYearName] = React.useState("");
   const [yearStart, setYearStart] = React.useState("");
   const [yearEnd, setYearEnd] = React.useState("");
 
+  const [submittingKind, setSubmittingKind] = React.useState<
+    "department" | "module" | "academic_year" | null
+  >(null);
+
   const addDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = createClient();
-    const { error } = await supabase.from("departments").insert({
-      code: deptCode.trim().toUpperCase(),
-      name: deptName.trim(),
-      capacity: Number(deptCap) || 0,
-    });
-    if (error) return toast.error(error.message);
-    toast.success("Department created");
-    setDeptCode("");
-    setDeptName("");
-    router.refresh();
+    if (submittingKind) return;
+    const cap = Number(deptCap);
+    if (!Number.isInteger(cap) || cap < 0) {
+      toast.error("Capacity must be a non-negative whole number");
+      return;
+    }
+
+    setSubmittingKind("department");
+    try {
+      const res = await fetch("/api/admin/academics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "department",
+          code: deptCode.trim().toUpperCase(),
+          name: deptName.trim(),
+          capacity: cap,
+        }),
+      });
+      if (!res.ok) {
+        toast.error(await parseErrorMessage(res, "Failed to create department"));
+        return;
+      }
+      toast.success("Department created");
+      setDeptCode("");
+      setDeptName("");
+      setDeptCap("60");
+      router.refresh();
+    } finally {
+      setSubmittingKind(null);
+    }
   };
 
   const addModule = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = createClient();
-    const { error } = await supabase.from("modules").insert({
-      code: modCode.trim().toUpperCase(),
-      title: modTitle.trim(),
-      credits: Number(modCredits) || 3,
-      semester_id: semesters[0]?.id ?? null,
-    });
-    if (error) return toast.error(error.message);
-    toast.success("Module created");
-    setModCode("");
-    setModTitle("");
-    router.refresh();
+    if (submittingKind) return;
+    const credits = Number(modCredits);
+    if (!Number.isFinite(credits) || credits <= 0 || credits > 30) {
+      toast.error("Credits must be between 0.5 and 30");
+      return;
+    }
+
+    setSubmittingKind("module");
+    try {
+      const res = await fetch("/api/admin/academics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "module",
+          code: modCode.trim().toUpperCase(),
+          title: modTitle.trim(),
+          credits,
+          semester_id: modSemesterId || null,
+        }),
+      });
+      if (!res.ok) {
+        toast.error(await parseErrorMessage(res, "Failed to create module"));
+        return;
+      }
+      toast.success("Module created");
+      setModCode("");
+      setModTitle("");
+      setModCredits("3");
+      setModSemesterId(defaultSemesterId);
+      router.refresh();
+    } finally {
+      setSubmittingKind(null);
+    }
   };
 
   const addAcademicYear = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = createClient();
-    const { error } = await supabase.from("academic_years").insert({
-      name: yearName.trim(),
-      start_date: yearStart,
-      end_date: yearEnd,
-      is_current: academicYears.length === 0,
-    });
-    if (error) return toast.error(error.message);
-    toast.success("Academic year created");
-    setYearName("");
-    router.refresh();
+    if (submittingKind) return;
+    if (!yearStart || !yearEnd || yearEnd < yearStart) {
+      toast.error("End date must be on or after start date");
+      return;
+    }
+
+    setSubmittingKind("academic_year");
+    try {
+      const res = await fetch("/api/admin/academics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          kind: "academic_year",
+          name: yearName.trim(),
+          start_date: yearStart,
+          end_date: yearEnd,
+          is_current: academicYears.length === 0,
+        }),
+      });
+      if (!res.ok) {
+        toast.error(await parseErrorMessage(res, "Failed to create academic year"));
+        return;
+      }
+      toast.success("Academic year created");
+      setYearName("");
+      setYearStart("");
+      setYearEnd("");
+      router.refresh();
+    } finally {
+      setSubmittingKind(null);
+    }
   };
 
   return (
@@ -108,8 +187,8 @@ export function AcademicsManager({ academicYears, semesters, departments, module
               onChange={(e) => setDeptCap(e.target.value)}
               className="w-20"
             />
-            <Button type="submit" size="sm">
-              <Plus className="h-3.5 w-3.5" /> Add
+            <Button type="submit" size="sm" disabled={submittingKind !== null}>
+              <Plus className="h-3.5 w-3.5" /> {submittingKind === "department" ? "Adding..." : "Add"}
             </Button>
           </form>
 
@@ -146,19 +225,33 @@ export function AcademicsManager({ academicYears, semesters, departments, module
               placeholder="Module Title"
               value={modTitle}
               onChange={(e) => setModTitle(e.target.value)}
-              className="flex-1"
+              className="flex-1 min-w-[160px]"
             />
+            <select
+              aria-label="Semester"
+              value={modSemesterId}
+              onChange={(e) => setModSemesterId(e.target.value)}
+              className="h-9 rounded-md border bg-background px-2.5 text-sm"
+            >
+              <option value="">No Semester</option>
+              {semesters.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
             <Input
               type="number"
               step="0.5"
               min="0.5"
+              max="30"
               placeholder="Cr"
               value={modCredits}
               onChange={(e) => setModCredits(e.target.value)}
               className="w-20"
             />
-            <Button type="submit" size="sm">
-              <Plus className="h-3.5 w-3.5" /> Add
+            <Button type="submit" size="sm" disabled={submittingKind !== null}>
+              <Plus className="h-3.5 w-3.5" /> {submittingKind === "module" ? "Adding..." : "Add"}
             </Button>
           </form>
 
@@ -192,6 +285,7 @@ export function AcademicsManager({ academicYears, semesters, departments, module
             <Input
               required
               type="date"
+              aria-label="Start date"
               value={yearStart}
               onChange={(e) => setYearStart(e.target.value)}
               className="w-40"
@@ -199,12 +293,15 @@ export function AcademicsManager({ academicYears, semesters, departments, module
             <Input
               required
               type="date"
+              aria-label="End date"
+              min={yearStart || undefined}
               value={yearEnd}
               onChange={(e) => setYearEnd(e.target.value)}
               className="w-40"
             />
-            <Button type="submit" size="sm">
-              <Plus className="h-3.5 w-3.5" /> Add Year
+            <Button type="submit" size="sm" disabled={submittingKind !== null}>
+              <Plus className="h-3.5 w-3.5" />{" "}
+              {submittingKind === "academic_year" ? "Adding..." : "Add Year"}
             </Button>
           </form>
           <div className="flex flex-wrap gap-2">

@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Shield, Trash2, UserPlus } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,7 +23,6 @@ interface Props {
 }
 
 export function RepresentativesManager({
-  actorId,
   isBatchOwner = false,
   profiles,
   roles,
@@ -33,8 +31,12 @@ export function RepresentativesManager({
   rolePermissions = [],
 }: Props) {
   const router = useRouter();
-  const [profileId, setProfileId] = React.useState(profiles[0]?.id ?? "");
-  const [roleId, setRoleId] = React.useState(roles[1]?.id ?? roles[0]?.id ?? "");
+  const defaultProfileId = profiles[0]?.id ?? "";
+  const defaultRoleId = roles[1]?.id ?? roles[0]?.id ?? "";
+  const [profileId, setProfileId] = React.useState(defaultProfileId);
+  const [roleId, setRoleId] = React.useState(defaultRoleId);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [busyAssignmentId, setBusyAssignmentId] = React.useState<string | null>(null);
 
   const editableRoles = React.useMemo(
     () => roles.filter((r) => r.slug !== "batch_owner" && r.slug !== "student"),
@@ -45,46 +47,71 @@ export function RepresentativesManager({
 
   const assignRole = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!profileId || !roleId) return;
-    const supabase = createClient();
-    const { error } = await supabase.from("user_roles").upsert(
-      { profile_id: profileId, role_id: roleId, assigned_by: actorId },
-      { onConflict: "profile_id,role_id" }
-    );
-    if (error) return toast.error(error.message);
-    toast.success("Role assigned");
-    router.refresh();
+    if (submitting || !profileId || !roleId) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/representatives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ profile_id: profileId, role_id: roleId }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to assign role");
+        return;
+      }
+      toast.success("Role assigned");
+      setProfileId(defaultProfileId);
+      setRoleId(defaultRoleId);
+      router.refresh();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const revokeRole = async (id: string) => {
-    const supabase = createClient();
-    const { error } = await supabase.from("user_roles").delete().eq("id", id);
-    if (error) return toast.error(error.message);
-    toast.success("Role revoked");
-    router.refresh();
+    if (busyAssignmentId) return;
+    setBusyAssignmentId(id);
+    try {
+      const res = await fetch("/api/admin/representatives", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to revoke role");
+        return;
+      }
+      toast.success("Role revoked");
+      router.refresh();
+    } finally {
+      setBusyAssignmentId(null);
+    }
   };
 
+  // Server-side mutation boundary: replaces direct client from("role_permissions") writes
   const toggleRolePermission = async (permissionId: string, currentlyEnabled: boolean) => {
-    if (!isBatchOwner || !selectedPermRoleId) return;
+    if (!isBatchOwner || !selectedPermRoleId || busyPermId) return;
     setBusyPermId(permissionId);
     try {
-      const supabase = createClient();
-      if (currentlyEnabled) {
-        const { error } = await supabase
-          .from("role_permissions")
-          .delete()
-          .eq("role_id", selectedPermRoleId)
-          .eq("permission_id", permissionId);
-        if (error) return toast.error(error.message);
-        toast.success("Permission removed from role");
-      } else {
-        const { error } = await supabase.from("role_permissions").insert({
+      const res = await fetch("/api/admin/representatives", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           role_id: selectedPermRoleId,
           permission_id: permissionId,
-        });
-        if (error) return toast.error(error.message);
-        toast.success("Permission assigned to role");
+          enabled: !currentlyEnabled,
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to update role permission");
+        return;
       }
+      toast.success(
+        currentlyEnabled ? "Permission removed from role" : "Permission assigned to role"
+      );
       router.refresh();
     } finally {
       setBusyPermId(null);
@@ -131,8 +158,8 @@ export function RepresentativesManager({
                 </option>
               ))}
             </select>
-            <Button type="submit">
-              <UserPlus className="h-3.5 w-3.5" /> Assign Role
+            <Button type="submit" disabled={submitting}>
+              <UserPlus className="h-3.5 w-3.5" /> {submitting ? "Assigning..." : "Assign Role"}
             </Button>
           </form>
         </CardContent>
@@ -149,7 +176,12 @@ export function RepresentativesManager({
                   <p className="text-xs text-muted-foreground">{a.profile?.email}</p>
                   <Badge className="mt-1.5">{a.role?.name}</Badge>
                 </div>
-                <Button variant="ghost" size="icon" onClick={() => revokeRole(a.id)}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={busyAssignmentId === a.id}
+                  onClick={() => void revokeRole(a.id)}
+                >
                   <Trash2 className="h-4 w-4 text-muted-foreground" />
                 </Button>
               </CardContent>

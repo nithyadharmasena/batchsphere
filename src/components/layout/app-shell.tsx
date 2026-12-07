@@ -115,6 +115,7 @@ const PORTAL_NAV: NavItem[] = [
 interface AppShellProps {
   mode: "admin" | "portal";
   appName?: string;
+  logoUrl?: string | null;
   user: {
     fullName: string;
     email: string;
@@ -136,28 +137,40 @@ function getUserInitials(name: string): string {
 export function AppShell({
   mode,
   appName,
+  logoUrl,
   user,
   unreadNotifications,
   children,
 }: AppShellProps) {
   const resolvedAppName = appName?.trim() || "BatchSphere";
+  const resolvedLogoUrl = React.useMemo(() => {
+    const candidate = logoUrl?.trim();
+    if (!candidate) return null;
+    if (candidate.startsWith("/") && !candidate.startsWith("//")) return candidate;
+    try {
+      const parsed = new URL(candidate);
+      return parsed.protocol === "https:" ? candidate : null;
+    } catch {
+      return null;
+    }
+  }, [logoUrl]);
   const pathname = usePathname();
   const router = useRouter();
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = React.useState(false);
 
-  const permSet = new Set(user.permissions);
-  const can = (perm?: string) => !perm || permSet.has("*") || permSet.has(perm);
+  const permSet = React.useMemo(() => new Set(user.permissions), [user.permissions]);
 
   const navGroups: NavGroup[] = React.useMemo(() => {
     if (mode === "portal") {
       return [{ label: "Portal", items: PORTAL_NAV }];
     }
+    const can = (perm?: string) => !perm || permSet.has("*") || permSet.has(perm);
     return ADMIN_NAV_GROUPS.map((group) => ({
       label: group.label,
       items: group.items.filter((item) => can(item.permission)),
     })).filter((group) => group.items.length > 0);
-  }, [mode, user.permissions]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [mode, permSet]);
 
   React.useEffect(() => {
     if (!mobileOpen) return;
@@ -185,9 +198,17 @@ export function AppShell({
           href={mode === "admin" ? "/admin" : "/portal"}
           className="flex items-center gap-2.5 rounded-md aurora-ring"
         >
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-aurora-violet via-aurora-blue to-aurora-cyan text-xs font-bold text-white shadow-sm">
-            B
-          </div>
+          {resolvedLogoUrl ? (
+            <img
+              src={resolvedLogoUrl}
+              alt={resolvedAppName}
+              className="h-8 w-8 shrink-0 rounded-lg object-cover shadow-sm"
+            />
+          ) : (
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-aurora-violet via-aurora-blue to-aurora-cyan text-xs font-bold text-white shadow-sm">
+              B
+            </div>
+          )}
           <div className="min-w-0 leading-tight">
             <span className="block truncate text-sm font-semibold tracking-tight">
               {resolvedAppName}
@@ -367,22 +388,23 @@ export function AppShell({
           </div>
 
           <div className="flex items-center gap-1.5">
-            <Link
-              href={mode === "admin" ? "/portal/notifications" : "/portal/notifications"}
-              aria-label="Notifications"
-              className="rounded-md aurora-ring"
+            <Button
+              variant="ghost"
+              size="icon"
+              asChild
+              className="relative hover:bg-accent/70 aurora-ring"
             >
-              <Button variant="ghost" size="icon" className="relative hover:bg-accent/70">
+              <Link href="/portal/notifications" aria-label="Notifications">
                 <Bell className="h-4 w-4" />
                 {unreadNotifications > 0 && (
                   <span className="absolute right-1.5 top-1.5 flex h-2 w-2 rounded-full bg-aurora-cyan ring-2 ring-background" />
                 )}
-              </Button>
-            </Link>
+              </Link>
+            </Button>
             <Button
               variant="ghost"
               size="icon"
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
               title="Toggle theme"
               aria-label="Toggle theme"
               className="hover:bg-accent/70 aurora-ring"

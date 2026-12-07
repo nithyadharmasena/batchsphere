@@ -6,7 +6,9 @@ export default async function AdminNotificationsPage() {
   await requirePermission("notifications.send");
   const supabase = await createClient();
 
-  const { data: profiles } = await supabase.from("profiles").select("id");
+  const { count } = await supabase
+    .from("profiles")
+    .select("id", { count: "exact", head: true });
 
   return (
     <div className="space-y-6">
@@ -16,7 +18,7 @@ export default async function AdminNotificationsPage() {
           Send batch-wide alerts and reminders directly to student portals.
         </p>
       </div>
-      <NotificationsSender recipientIds={(profiles ?? []).map((p) => p.id)} />
+      <NotificationsSender recipientCount={count ?? 0} />
     </div>
   );
 }

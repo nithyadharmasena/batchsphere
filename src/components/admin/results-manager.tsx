@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CheckCircle2, Plus } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { DEFAULT_GRADING_SCALE, resolveGradeFromMarks } from "@/lib/academics/gpa";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,33 +49,52 @@ export function ResultsManager({
   const [semesterId, setSemesterId] = React.useState(semesters[0]?.id ?? "");
   const [marks, setMarks] = React.useState("75");
   const [saving, setSaving] = React.useState(false);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
 
-  const preview = resolveGradeFromMarks(Number(marks) || 0, gradingScale);
+  const parsedMarks = marks.trim() === "" ? NaN : Number(marks);
+  const isValidMarks =
+    Number.isFinite(parsedMarks) && parsedMarks >= 0 && parsedMarks <= 100;
+  const preview = isValidMarks ? resolveGradeFromMarks(parsedMarks, gradingScale) : null;
 
   const handleSaveResult = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!studentId || !moduleId || !semesterId) {
       return toast.error("Please select student, module, and semester");
     }
+    if (!isValidMarks) {
+      return toast.error("Marks must be a valid number between 0 and 100");
+    }
+
     setSaving(true);
     try {
-      const mod = modules.find((m) => m.id === moduleId);
-      const supabase = createClient();
-      const { error } = await supabase.from("results").upsert(
-        {
+      const res = await fetch("/api/admin/results", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           student_id: studentId,
           module_id: moduleId,
           semester_id: semesterId,
-          marks: Number(marks),
-          grade: preview.grade,
-          grade_point: preview.gradePoint,
-          credits: mod?.credits ?? 3,
-          is_published: false,
-        },
-        { onConflict: "student_id,module_id,semester_id" }
+          marks: parsedMarks,
+        }),
+      });
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        data?: { is_published?: boolean };
+      };
+      if (!res.ok) {
+        toast.error(body.error ?? "Failed to save result");
+        return;
+      }
+      toast.success(
+        body.data?.is_published
+          ? "Result saved and published"
+          : "Result saved as draft (unpublished)"
       );
-      if (error) return toast.error(error.message);
-      toast.success("Result saved as draft (unpublished)");
+      setStudentId(students[0]?.id ?? "");
+      setModuleId(modules[0]?.id ?? "");
+      setSemesterId(semesters[0]?.id ?? "");
+      setMarks("");
       router.refresh();
     } finally {
       setSaving(false);
@@ -84,17 +102,24 @@ export function ResultsManager({
   };
 
   const togglePublish = async (id: string, current: boolean) => {
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("results")
-      .update({
-        is_published: !current,
-        published_at: !current ? new Date().toISOString() : null,
-      })
-      .eq("id", id);
-    if (error) return toast.error(error.message);
-    toast.success(!current ? "Result published to student" : "Result unpublished");
-    router.refresh();
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const res = await fetch("/api/admin/results", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, is_published: !current }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to update result status");
+        return;
+      }
+      toast.success(!current ? "Result published to student" : "Result unpublished");
+      router.refresh();
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -140,19 +165,21 @@ export function ResultsManager({
             </select>
             <div className="flex items-center gap-2">
               <Input
+                required
                 type="number"
                 min={0}
                 max={100}
                 step="0.1"
+                placeholder="0-100"
                 value={marks}
                 onChange={(e) => setMarks(e.target.value)}
               />
               <Badge variant="outline" className="shrink-0">
-                {preview.grade} ({preview.gradePoint})
+                {preview ? `${preview.grade} (${preview.gradePoint})` : "Invalid"}
               </Badge>
             </div>
-            <Button type="submit" disabled={saving}>
-              <Plus className="h-3.5 w-3.5" /> Save Draft
+            <Button type="submit" disabled={saving || !isValidMarks}>
+              <Plus className="h-3.5 w-3.5" /> {saving ? "Saving..." : "Save Draft"}
             </Button>
           </form>
         </CardContent>
@@ -200,7 +227,8 @@ export function ResultsManager({
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => togglePublish(r.id, r.is_published)}
+                    disabled={busyId === r.id}
+                    onClick={() => void togglePublish(r.id, r.is_published)}
                   >
                     <CheckCircle2 className="h-3.5 w-3.5" />
                     {r.is_published ? "Unpublish" : "Publish"}

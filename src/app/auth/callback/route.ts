@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { attemptInitialSuperAdminBootstrap } from "@/lib/auth/bootstrap";
+
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+}
 
 const ALLOWED_OTP_TYPES = new Set<EmailOtpType>([
   "signup",
@@ -70,6 +75,57 @@ export async function GET(request: Request) {
     } = await supabase.auth.getUser();
 
     if (user) {
+      if (user.email && user.email_confirmed_at) {
+        try {
+          const admin = createAdminClient();
+          const { data: linkedStudent, error: linkedCheckError } = await admin
+            .from("students")
+            .select("id")
+            .eq("profile_id", user.id)
+            .maybeSingle();
+
+          if (linkedCheckError) {
+            console.error(
+              "[auth/callback] Failed to check linked student record:",
+              linkedCheckError.message
+            );
+          } else if (!linkedStudent) {
+            const normalizedEmail = user.email.trim().toLowerCase();
+            const { data: unlinkedRows, error: lookupError } = await admin
+              .from("students")
+              .select("id")
+              .ilike("email", escapeLikePattern(normalizedEmail))
+              .is("profile_id", null)
+              .limit(1);
+
+            if (lookupError) {
+              console.error(
+                "[auth/callback] Failed to look up unlinked student record:",
+                lookupError.message
+              );
+            } else if (unlinkedRows && unlinkedRows.length > 0) {
+              const { error: linkError } = await admin
+                .from("students")
+                .update({ profile_id: user.id })
+                .eq("id", unlinkedRows[0].id)
+                .is("profile_id", null);
+
+              if (linkError) {
+                console.error(
+                  "[auth/callback] Failed to link pre-imported student record:",
+                  linkError.message
+                );
+              }
+            }
+          }
+        } catch (err) {
+          console.error(
+            "[auth/callback] Unexpected error linking student record:",
+            err instanceof Error ? err.message : "Unknown error"
+          );
+        }
+      }
+
       try {
         const bootstrap = await attemptInitialSuperAdminBootstrap(user);
         if (bootstrap.status === "bootstrapped" && next === "/portal") {
