@@ -3,12 +3,19 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Pin, Trash2, Plus } from "lucide-react";
+import { Megaphone, Pin, Plus, Trash2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { formatDateTime } from "@/lib/utils";
 
 interface Announcement {
@@ -20,6 +27,8 @@ interface Announcement {
   is_pinned: boolean;
   published_at: string;
 }
+
+const ALL_DEPARTMENTS_SENTINEL = "__all__";
 
 export function AnnouncementsManager({
   userId,
@@ -67,54 +76,92 @@ export function AnnouncementsManager({
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Publish Announcement</CardTitle>
+        <CardHeader className="border-b border-border/60 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet">
+              <Megaphone className="h-4 w-4" />
+            </div>
+            <CardTitle className="text-base">Publish Announcement</CardTitle>
+          </div>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleCreate} className="space-y-3">
+        <CardContent className="pt-5">
+          <form onSubmit={handleCreate} className="space-y-4">
             <Input
               required
+              aria-label="Announcement Title"
               placeholder="Announcement Title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
             <Textarea
               required
+              aria-label="Announcement Details"
               placeholder="Write the full announcement details..."
               value={content}
               onChange={(e) => setContent(e.target.value)}
             />
-            <div className="flex flex-wrap items-center gap-3">
-              <select
-                value={priority}
-                onChange={(e) => setPriority(e.target.value)}
-                className="h-9 rounded-md border bg-background px-3 text-sm"
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-full space-y-1.5 sm:w-[175px]">
+                <label
+                  htmlFor="announcement-priority"
+                  className="block text-xs font-medium text-muted-foreground"
+                >
+                  Priority
+                </label>
+                <Select value={priority} onValueChange={setPriority}>
+                  <SelectTrigger id="announcement-priority">
+                    <SelectValue placeholder="Select priority" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="normal">Normal Priority</SelectItem>
+                    <SelectItem value="important">Important</SelectItem>
+                    <SelectItem value="urgent">Urgent</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="w-full space-y-1.5 sm:w-[250px]">
+                <label
+                  htmlFor="announcement-department"
+                  className="block text-xs font-medium text-muted-foreground"
+                >
+                  Target Audience
+                </label>
+                <Select
+                  value={deptId || ALL_DEPARTMENTS_SENTINEL}
+                  onValueChange={(value) =>
+                    setDeptId(value === ALL_DEPARTMENTS_SENTINEL ? "" : value)
+                  }
+                >
+                  <SelectTrigger id="announcement-department">
+                    <SelectValue placeholder="Entire Batch" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>Entire Batch</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.code} — {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <label
+                htmlFor="announcement-pin"
+                className="flex h-9 cursor-pointer items-center gap-2 rounded-md border border-input/90 bg-background/85 px-3 text-sm text-foreground transition-colors hover:border-border"
               >
-                <option value="normal">Normal Priority</option>
-                <option value="important">Important</option>
-                <option value="urgent">Urgent</option>
-              </select>
-              <select
-                value={deptId}
-                onChange={(e) => setDeptId(e.target.value)}
-                className="h-9 rounded-md border bg-background px-3 text-sm"
-              >
-                <option value="">Entire Batch</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} — {d.name}
-                  </option>
-                ))}
-              </select>
-              <label className="flex items-center gap-2 text-sm">
                 <input
+                  id="announcement-pin"
                   type="checkbox"
                   checked={isPinned}
                   onChange={(e) => setIsPinned(e.target.checked)}
+                  className="h-4 w-4 rounded border-input accent-primary aurora-ring"
                 />
-                Pin to top
+                <span>Pin to top</span>
               </label>
-              <Button type="submit" className="ml-auto">
+
+              <Button type="submit" className="sm:ml-auto">
                 <Plus className="h-3.5 w-3.5" /> Publish
               </Button>
             </div>
@@ -122,30 +169,67 @@ export function AnnouncementsManager({
         </CardContent>
       </Card>
 
-      <div className="space-y-3">
-        {initialItems.map((item) => (
-          <Card key={item.id}>
-            <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2">
-                  {item.is_pinned && <Pin className="h-3.5 w-3.5 text-primary" />}
-                  <CardTitle className="text-base">{item.title}</CardTitle>
-                  <Badge variant={item.priority === "urgent" ? "destructive" : "secondary"}>
-                    {item.priority}
-                  </Badge>
+      {initialItems.length === 0 ? (
+        <Card>
+          <CardContent className="py-12">
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 py-10 text-center">
+              <Megaphone className="mb-2.5 h-6 w-6 text-muted-foreground/60" />
+              <p className="text-sm font-medium text-foreground">No announcements published yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Publish a notice above to share updates across the batch or a specific department.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          {initialItems.map((item) => (
+            <Card key={item.id} className="transition-colors hover:border-aurora-violet/35">
+              <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2.5">
+                <div className="min-w-0 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {item.is_pinned && (
+                      <Pin
+                        aria-label="Pinned announcement"
+                        className="h-3.5 w-3.5 shrink-0 text-aurora-violet dark:text-aurora-cyan"
+                      />
+                    )}
+                    <CardTitle className="text-base">{item.title}</CardTitle>
+                    <Badge
+                      variant={
+                        item.priority === "urgent"
+                          ? "destructive"
+                          : item.priority === "important"
+                            ? "warning"
+                            : "secondary"
+                      }
+                      className="capitalize"
+                    >
+                      {item.priority}
+                    </Badge>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDateTime(item.published_at)}
+                  </p>
                 </div>
-                <p className="text-xs text-muted-foreground">{formatDateTime(item.published_at)}</p>
-              </div>
-              <Button variant="ghost" size="icon" onClick={() => handleDelete(item.id)}>
-                <Trash2 className="h-4 w-4 text-muted-foreground" />
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <p className="whitespace-pre-wrap text-sm text-muted-foreground">{item.content}</p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Delete ${item.title}`}
+                  onClick={() => handleDelete(item.id)}
+                >
+                  <Trash2 className="h-4 w-4 text-muted-foreground" />
+                </Button>
+              </CardHeader>
+              <CardContent>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
+                  {item.content}
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

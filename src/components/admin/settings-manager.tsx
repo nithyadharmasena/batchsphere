@@ -19,7 +19,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   batchInfoSettingsSchema,
   gpaPolicySettingsSchema,
@@ -349,36 +357,28 @@ export function SettingsManager() {
         </div>
       )}
 
-      <div
-        role="tablist"
-        aria-label="System settings categories"
-        className="flex flex-wrap gap-1.5 border-b pb-3"
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as TabId)}
+        className="space-y-4"
       >
-        {TABS.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                active
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-              }`}
-            >
-              <Icon className="h-4 w-4" />
-              {tab.label}
-            </button>
-          );
-        })}
-      </div>
+        <TabsList
+          aria-label="System settings categories"
+          className="h-auto flex-wrap justify-start gap-1"
+        >
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <TabsTrigger key={tab.id} value={tab.id} className="gap-2">
+                <Icon className="h-4 w-4" />
+                {tab.label}
+              </TabsTrigger>
+            );
+          })}
+        </TabsList>
 
-      {activeTab === "general" && (
-        <Card role="tabpanel">
+        <TabsContent value="general">
+        <Card>
           <CardHeader>
             <CardTitle className="text-base">General &amp; Batch Identity</CardTitle>
             <CardDescription>
@@ -500,32 +500,35 @@ export function SettingsManager() {
               <label htmlFor="default_theme" className="text-xs font-medium">
                 Default Theme
               </label>
-              <select
-                id="default_theme"
+              <Select
                 value={draftSettings.batch_info.default_theme ?? "system"}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   setDraftSettings({
                     ...draftSettings,
                     batch_info: {
                       ...draftSettings.batch_info,
-                      default_theme: e.target.value as "light" | "dark" | "system",
+                      default_theme: value as "light" | "dark" | "system",
                     },
                   })
                 }
-                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
               >
-                <option value="system">System</option>
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-              </select>
+                <SelectTrigger id="default_theme">
+                  <SelectValue placeholder="Select theme" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="system">System</SelectItem>
+                  <SelectItem value="light">Light</SelectItem>
+                  <SelectItem value="dark">Dark</SelectItem>
+                </SelectContent>
+              </Select>
               {err("batch_info.default_theme")}
             </div>
           </CardContent>
         </Card>
-      )}
+        </TabsContent>
 
-      {activeTab === "portal" && (
-        <div role="tabpanel" className="space-y-4">
+        <TabsContent value="portal">
+        <div className="space-y-4">
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Registration &amp; Verification Policy</CardTitle>
@@ -671,10 +674,10 @@ export function SettingsManager() {
             </CardContent>
           </Card>
         </div>
-      )}
+        </TabsContent>
 
-      {activeTab === "academic" && (
-        <Card role="tabpanel">
+        <TabsContent value="academic">
+        <Card>
           <CardHeader>
             <CardTitle className="text-base">Academic &amp; GPA Policy</CardTitle>
             <CardDescription>
@@ -719,24 +722,27 @@ export function SettingsManager() {
                 <label htmlFor="repeat_grade_policy" className="text-xs font-medium">
                   Repeat Grade Policy
                 </label>
-                <select
-                  id="repeat_grade_policy"
+                <Select
                   value={draftSettings.gpa_policy.repeat_grade_policy}
-                  onChange={(e) =>
+                  onValueChange={(value) =>
                     setDraftSettings({
                       ...draftSettings,
                       gpa_policy: {
                         ...draftSettings.gpa_policy,
-                        repeat_grade_policy: e.target.value as "highest" | "latest" | "all",
+                        repeat_grade_policy: value as "highest" | "latest" | "all",
                       },
                     })
                   }
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                 >
-                  <option value="highest">Highest Attempt</option>
-                  <option value="latest">Latest Attempt</option>
-                  <option value="all">Include All Attempts</option>
-                </select>
+                  <SelectTrigger id="repeat_grade_policy">
+                    <SelectValue placeholder="Select repeat policy" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="highest">Highest Attempt</SelectItem>
+                    <SelectItem value="latest">Latest Attempt</SelectItem>
+                    <SelectItem value="all">Include All Attempts</SelectItem>
+                  </SelectContent>
+                </Select>
                 {err("gpa_policy.repeat_grade_policy")}
               </div>
             </div>
@@ -774,10 +780,10 @@ export function SettingsManager() {
             />
           </CardContent>
         </Card>
-      )}
+        </TabsContent>
 
-      {activeTab === "privacy" && (
-        <Card role="tabpanel">
+        <TabsContent value="privacy">
+        <Card>
           <CardHeader>
             <CardTitle className="text-base">Privacy &amp; Access</CardTitle>
             <CardDescription>
@@ -794,27 +800,30 @@ export function SettingsManager() {
               <label htmlFor="directory_visibility" className="text-xs font-medium">
                 Directory Visibility
               </label>
-              <select
-                id="directory_visibility"
+              <Select
                 value={draftSettings.privacy_policy.directory_visibility}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   setDraftSettings({
                     ...draftSettings,
                     privacy_policy: {
                       ...draftSettings.privacy_policy,
-                      directory_visibility: e.target.value as
+                      directory_visibility: value as
                         | "active_only"
                         | "verified_only"
                         | "hidden",
                     },
                   })
                 }
-                className="h-9 w-full max-w-xs rounded-md border bg-background px-3 text-sm"
               >
-                <option value="active_only">Active Students Only</option>
-                <option value="verified_only">Verified Students Only</option>
-                <option value="hidden">Hidden from Students</option>
-              </select>
+                <SelectTrigger id="directory_visibility" className="max-w-xs">
+                  <SelectValue placeholder="Select visibility" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="active_only">Active Students Only</SelectItem>
+                  <SelectItem value="verified_only">Verified Students Only</SelectItem>
+                  <SelectItem value="hidden">Hidden from Students</SelectItem>
+                </SelectContent>
+              </Select>
               {err("privacy_policy.directory_visibility")}
             </div>
 
@@ -867,10 +876,10 @@ export function SettingsManager() {
             />
           </CardContent>
         </Card>
-      )}
+        </TabsContent>
 
-      {activeTab === "preferences" && (
-        <Card role="tabpanel">
+        <TabsContent value="preferences">
+        <Card>
           <CardHeader>
             <CardTitle className="text-base">System Preferences</CardTitle>
             <CardDescription>
@@ -909,27 +918,30 @@ export function SettingsManager() {
                 <label htmlFor="date_format" className="text-xs font-medium">
                   Date Format
                 </label>
-                <select
-                  id="date_format"
+                <Select
                   value={draftSettings.system_preferences.date_format}
-                  onChange={(e) =>
+                  onValueChange={(value) =>
                     setDraftSettings({
                       ...draftSettings,
                       system_preferences: {
                         ...draftSettings.system_preferences,
-                        date_format: e.target.value as
+                        date_format: value as
                           | "YYYY-MM-DD"
                           | "DD/MM/YYYY"
                           | "MM/DD/YYYY",
                       },
                     })
                   }
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
                 >
-                  <option value="YYYY-MM-DD">YYYY-MM-DD</option>
-                  <option value="DD/MM/YYYY">DD/MM/YYYY</option>
-                  <option value="MM/DD/YYYY">MM/DD/YYYY</option>
-                </select>
+                  <SelectTrigger id="date_format">
+                    <SelectValue placeholder="Select date format" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="YYYY-MM-DD">YYYY-MM-DD</SelectItem>
+                    <SelectItem value="DD/MM/YYYY">DD/MM/YYYY</SelectItem>
+                    <SelectItem value="MM/DD/YYYY">MM/DD/YYYY</SelectItem>
+                  </SelectContent>
+                </Select>
                 {err("system_preferences.date_format")}
               </div>
 
@@ -997,7 +1009,8 @@ export function SettingsManager() {
             </div>
           </CardContent>
         </Card>
-      )}
+        </TabsContent>
+      </Tabs>
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-card p-3">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
