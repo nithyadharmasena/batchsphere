@@ -112,8 +112,11 @@ export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
   const assignedDepartmentId = chosenAssignment?.id || null;
   const assignedDepartment = chosenAssignment?.department ?? null;
   const isAdminOrRep = roles.some((r) => r !== "student");
+  const hasGlobalNonStudentRole = roles.some(
+    (r) => r !== "department_representative" && r !== "student"
+  );
   const isDepartmentScoped =
-    roles.includes("department_representative") && !roles.includes("batch_owner");
+    roles.includes("department_representative") && !hasGlobalNonStudentRole;
 
   return {
     userId: user.id,

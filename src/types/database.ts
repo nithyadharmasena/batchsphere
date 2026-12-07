@@ -27,6 +27,14 @@ export type CustomFieldType = "text" | "number" | "date" | "boolean" | "select";
 
 export type ImportBatchStatus = "completed" | "rolled_back" | "failed";
 
+export type SemesterStatus = "planned" | "active" | "completed" | "archived";
+
+export type ModuleType = "core" | "elective" | "optional" | "non_gpa";
+
+export type ResultStatus = "graded" | "incomplete" | "withdrawn" | "absent" | "exempt";
+
+export type HolidayCategory = "poya" | "public" | "bank" | "mercantile" | "special";
+
 export type AuditActorType = "admin" | "student" | "system";
 
 export type AuditStatus = "success" | "failure" | "denied";
@@ -162,11 +170,105 @@ export type StudentImportBatch = {
   created_at: string;
 };
 
+export type AcademicYear = {
+  id: string;
+  name: string;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+  created_at: string;
+};
+
+export type Semester = {
+  id: string;
+  academic_year_id: string;
+  name: string;
+  semester_number: number;
+  start_date: string;
+  end_date: string;
+  is_current: boolean;
+  status: SemesterStatus;
+  created_at: string;
+};
+
+export type Module = {
+  id: string;
+  code: string;
+  title: string;
+  credits: number;
+  semester_id: string | null;
+  semester_number: number | null;
+  academic_year_id: string | null;
+  department_id: string | null;
+  is_core: boolean;
+  module_type: ModuleType;
+  is_common: boolean;
+  counts_toward_gpa: boolean;
+  is_archived: boolean;
+  description: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Result = {
+  id: string;
+  enrolment_id: string | null;
+  student_id: string;
+  module_id: string;
+  semester_id: string;
+  marks: number | null;
+  grade: string;
+  grade_point: number;
+  credits: number;
+  result_status: ResultStatus;
+  attempt_number: number;
+  is_published: boolean;
+  published_at: string | null;
+  entered_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ResultImportBatch = {
+  id: string;
+  semester_id: string | null;
+  semester_number: number | null;
+  department_id: string | null;
+  filename: string;
+  total_rows: number;
+  imported_rows: number;
+  updated_rows: number;
+  skipped_rows: number;
+  error_rows: number;
+  errors_json: unknown[];
+  imported_by: string | null;
+  created_at: string;
+};
+
+export type PublicHoliday = {
+  id: string;
+  holiday_date: string;
+  year: number;
+  name_en: string;
+  name_si: string | null;
+  name_ta: string | null;
+  category: HolidayCategory;
+  is_poya: boolean;
+  is_enabled: boolean;
+  source: string;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type AuditLog = {
   id: string;
   actor_id: string | null;
   actor_type: AuditActorType;
   student_actor_id: string | null;
+  actor_role_snapshot: string | null;
+  department_scope_snapshot: string | null;
   action: string;
   category: string;
   status: AuditStatus;
@@ -230,6 +332,8 @@ export interface PortalPolicySettings {
   allow_unverified_announcements: boolean;
   allow_unverified_document_access: boolean;
   portal_modules?: Partial<Record<PortalModuleKey, PortalModuleConfig>>;
+  default_landing_path?: string;
+  enable_content_protection?: boolean;
 }
 
 export interface GpaPolicySettings {
@@ -237,6 +341,9 @@ export interface GpaPolicySettings {
   include_failed_in_gpa: boolean;
   repeat_grade_policy: "highest" | "latest" | "all";
   auto_publish_results?: boolean;
+  exclude_incomplete_from_gpa?: boolean;
+  exclude_withdrawn_from_gpa?: boolean;
+  include_absent_as_zero?: boolean;
 }
 
 export interface PrivacyPolicySettings {

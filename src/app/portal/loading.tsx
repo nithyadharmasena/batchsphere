@@ -1,22 +1,22 @@
-import { Skeleton } from "@/components/ui/skeleton";
+import { DashboardSkeletonGrid } from "@/components/ui/brand-loader";
 
 export default function PortalLoading() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Loading student portal">
-      <div className="space-y-2">
-        <Skeleton className="h-8 w-56" />
-        <Skeleton className="h-4 w-80 max-w-full" />
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Skeleton className="h-28 rounded-xl" />
-        <Skeleton className="h-28 rounded-xl" />
-        <Skeleton className="h-28 rounded-xl" />
-        <Skeleton className="h-28 rounded-xl" />
-      </div>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Skeleton className="h-56 rounded-xl" />
-        <Skeleton className="h-56 rounded-xl" />
-      </div>
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      aria-label="Loading student portal"
+    >
+      <DashboardSkeletonGrid
+        kpiCount={4}
+        panelCount={2}
+        panelHeightClassName="h-56"
+        headerTitleWidthClassName="w-56"
+        headerSubtitleWidthClassName="w-80"
+        showShimmer
+      />
+      <span className="sr-only">Loading student portal</span>
     </div>
   );
 }

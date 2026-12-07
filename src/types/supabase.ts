@@ -5,8 +5,12 @@ import type {
   CustomFieldType,
   GlobalSearchResult,
   GradeRule,
+  HolidayCategory,
   ImportBatchStatus,
+  ModuleType,
+  ResultStatus,
   RoleSlug,
+  SemesterStatus,
   StudentStatus,
   VerificationStatus,
 } from "./database";
@@ -574,6 +578,7 @@ export type Database = {
           start_date: string;
           end_date: string;
           is_current: boolean;
+          status: SemesterStatus;
           created_at: string;
         };
         Insert: {
@@ -584,6 +589,7 @@ export type Database = {
           start_date: string;
           end_date: string;
           is_current?: boolean;
+          status?: SemesterStatus;
           created_at?: string;
         };
         Update: {
@@ -594,6 +600,7 @@ export type Database = {
           start_date?: string;
           end_date?: string;
           is_current?: boolean;
+          status?: SemesterStatus;
           created_at?: string;
         };
         Relationships: [
@@ -613,8 +620,14 @@ export type Database = {
           title: string;
           credits: number;
           semester_id: string | null;
+          semester_number: number | null;
+          academic_year_id: string | null;
           department_id: string | null;
           is_core: boolean;
+          module_type: ModuleType;
+          is_common: boolean;
+          counts_toward_gpa: boolean;
+          is_archived: boolean;
           description: string;
           created_at: string;
           updated_at: string;
@@ -625,8 +638,14 @@ export type Database = {
           title: string;
           credits: number;
           semester_id?: string | null;
+          semester_number?: number | null;
+          academic_year_id?: string | null;
           department_id?: string | null;
           is_core?: boolean;
+          module_type?: ModuleType;
+          is_common?: boolean;
+          counts_toward_gpa?: boolean;
+          is_archived?: boolean;
           description?: string;
           created_at?: string;
           updated_at?: string;
@@ -637,8 +656,14 @@ export type Database = {
           title?: string;
           credits?: number;
           semester_id?: string | null;
+          semester_number?: number | null;
+          academic_year_id?: string | null;
           department_id?: string | null;
           is_core?: boolean;
+          module_type?: ModuleType;
+          is_common?: boolean;
+          counts_toward_gpa?: boolean;
+          is_archived?: boolean;
           description?: string;
           created_at?: string;
           updated_at?: string;
@@ -649,6 +674,13 @@ export type Database = {
             columns: ["semester_id"];
             isOneToOne: false;
             referencedRelation: "semesters";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "modules_academic_year_id_fkey";
+            columns: ["academic_year_id"];
+            isOneToOne: false;
+            referencedRelation: "academic_years";
             referencedColumns: ["id"];
           },
           {
@@ -747,6 +779,8 @@ export type Database = {
           grade: string;
           grade_point: number;
           credits: number;
+          result_status: ResultStatus;
+          attempt_number: number;
           is_published: boolean;
           published_at: string | null;
           entered_by: string | null;
@@ -763,6 +797,8 @@ export type Database = {
           grade: string;
           grade_point: number;
           credits: number;
+          result_status?: ResultStatus;
+          attempt_number?: number;
           is_published?: boolean;
           published_at?: string | null;
           entered_by?: string | null;
@@ -779,6 +815,8 @@ export type Database = {
           grade?: string;
           grade_point?: number;
           credits?: number;
+          result_status?: ResultStatus;
+          attempt_number?: number;
           is_published?: boolean;
           published_at?: string | null;
           entered_by?: string | null;
@@ -817,6 +855,135 @@ export type Database = {
           {
             foreignKeyName: "results_entered_by_fkey";
             columns: ["entered_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      result_import_batches: {
+        Row: {
+          id: string;
+          semester_id: string | null;
+          semester_number: number | null;
+          department_id: string | null;
+          filename: string;
+          total_rows: number;
+          imported_rows: number;
+          updated_rows: number;
+          skipped_rows: number;
+          error_rows: number;
+          errors_json: Json;
+          imported_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          semester_id?: string | null;
+          semester_number?: number | null;
+          department_id?: string | null;
+          filename: string;
+          total_rows?: number;
+          imported_rows?: number;
+          updated_rows?: number;
+          skipped_rows?: number;
+          error_rows?: number;
+          errors_json?: Json;
+          imported_by?: string | null;
+          created_at?: string;
+        };
+        Update: {
+          id?: string;
+          semester_id?: string | null;
+          semester_number?: number | null;
+          department_id?: string | null;
+          filename?: string;
+          total_rows?: number;
+          imported_rows?: number;
+          updated_rows?: number;
+          skipped_rows?: number;
+          error_rows?: number;
+          errors_json?: Json;
+          imported_by?: string | null;
+          created_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "result_import_batches_semester_id_fkey";
+            columns: ["semester_id"];
+            isOneToOne: false;
+            referencedRelation: "semesters";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "result_import_batches_department_id_fkey";
+            columns: ["department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "result_import_batches_imported_by_fkey";
+            columns: ["imported_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      public_holidays: {
+        Row: {
+          id: string;
+          holiday_date: string;
+          year: number;
+          name_en: string;
+          name_si: string | null;
+          name_ta: string | null;
+          category: HolidayCategory;
+          is_poya: boolean;
+          is_enabled: boolean;
+          source: string;
+          notes: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          holiday_date: string;
+          year: number;
+          name_en: string;
+          name_si?: string | null;
+          name_ta?: string | null;
+          category?: HolidayCategory;
+          is_poya?: boolean;
+          is_enabled?: boolean;
+          source?: string;
+          notes?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          holiday_date?: string;
+          year?: number;
+          name_en?: string;
+          name_si?: string | null;
+          name_ta?: string | null;
+          category?: HolidayCategory;
+          is_poya?: boolean;
+          is_enabled?: boolean;
+          source?: string;
+          notes?: string | null;
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "public_holidays_created_by_fkey";
+            columns: ["created_by"];
             isOneToOne: false;
             referencedRelation: "profiles";
             referencedColumns: ["id"];
@@ -1772,6 +1939,8 @@ export type Database = {
           actor_id: string | null;
           actor_type: AuditActorType;
           student_actor_id: string | null;
+          actor_role_snapshot: string | null;
+          department_scope_snapshot: string | null;
           action: string;
           category: string;
           status: AuditStatus;
@@ -1789,6 +1958,8 @@ export type Database = {
           actor_id?: string | null;
           actor_type?: AuditActorType;
           student_actor_id?: string | null;
+          actor_role_snapshot?: string | null;
+          department_scope_snapshot?: string | null;
           action: string;
           category?: string;
           status?: AuditStatus;
@@ -1806,6 +1977,8 @@ export type Database = {
           actor_id?: string | null;
           actor_type?: AuditActorType;
           student_actor_id?: string | null;
+          actor_role_snapshot?: string | null;
+          department_scope_snapshot?: string | null;
           action?: string;
           category?: string;
           status?: AuditStatus;

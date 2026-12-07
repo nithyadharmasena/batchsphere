@@ -12,10 +12,14 @@ node_modules/
 # Test coverage
 coverage/
 
-# TypeScript build cache
+# TypeScript & Turbopack caches
 *.tsbuildinfo
+.turbo/
 
-# Logs and OS metadata
+# Logs, temporary scratch files, and OS metadata
 *.log
+*.tmp
+*.bak
+tmp/
 .DS_Store
 Thumbs.db
