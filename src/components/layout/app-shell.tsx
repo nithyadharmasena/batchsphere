@@ -4,7 +4,6 @@ import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   LayoutDashboard,
@@ -27,23 +26,26 @@ import {
   History,
   Menu,
   X,
-  Sun,
-  Moon,
   LogOut,
   ArrowLeftRight,
   User,
   ChevronsUpDown,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { formatRoleLabel, isSuperAdmin } from "@/lib/auth/role-labels";
 import { GlobalSearchDialog } from "@/components/layout/global-search";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { cn } from "@/lib/utils";
+import type { PortalModuleConfig, PortalModuleKey } from "@/types/database";
 
 interface NavItem {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   permission?: string;
+  moduleKey?: PortalModuleKey | "settings";
 }
 
 interface NavGroup {
@@ -64,8 +66,18 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Academics", href: "/admin/academics", icon: GraduationCap, permission: "academics.manage" },
       { label: "GPA & Results", href: "/admin/results", icon: Award, permission: "results.manage" },
-      { label: "Dept Selection", href: "/admin/department-selection", icon: GitBranch, permission: "department_selection.manage" },
-      { label: "Coordination Calendar", href: "/admin/calendar", icon: CalendarDays, permission: "admin.access" },
+      {
+        label: "Dept Selection",
+        href: "/admin/department-selection",
+        icon: GitBranch,
+        permission: "department_selection.manage",
+      },
+      {
+        label: "Coordination Calendar",
+        href: "/admin/calendar",
+        icon: CalendarDays,
+        permission: "admin.access",
+      },
     ],
   },
   {
@@ -100,20 +112,20 @@ const ADMIN_NAV_GROUPS: NavGroup[] = [
 const PORTAL_NAV: NavItem[] = [
   { label: "Dashboard", href: "/portal", icon: LayoutDashboard },
   { label: "My Profile", href: "/portal/profile", icon: User },
-  { label: "Directory", href: "/portal/directory", icon: Users },
-  { label: "Academic Records", href: "/portal/academics", icon: GraduationCap },
-  { label: "Dept Selection", href: "/portal/department-selection", icon: GitBranch },
-  { label: "Announcements", href: "/portal/announcements", icon: Megaphone },
-  { label: "Surveys", href: "/portal/surveys", icon: BarChart3 },
-  { label: "Events", href: "/portal/events", icon: Calendar },
-  { label: "Tasks", href: "/portal/tasks", icon: CheckSquare },
-  { label: "Documents", href: "/portal/documents", icon: FileText },
-  { label: "Requests", href: "/portal/requests", icon: Inbox },
-  { label: "Notifications", href: "/portal/notifications", icon: Bell },
-  { label: "Settings", href: "/portal/settings", icon: Settings },
+  { label: "Directory", href: "/portal/directory", icon: Users, moduleKey: "directory" },
+  { label: "Academic Records", href: "/portal/academics", icon: GraduationCap, moduleKey: "academics" },
+  { label: "Dept Selection", href: "/portal/department-selection", icon: GitBranch, moduleKey: "department_selection" },
+  { label: "Announcements", href: "/portal/announcements", icon: Megaphone, moduleKey: "announcements" },
+  { label: "Surveys", href: "/portal/surveys", icon: BarChart3, moduleKey: "surveys" },
+  { label: "Events", href: "/portal/events", icon: Calendar, moduleKey: "events" },
+  { label: "Tasks", href: "/portal/tasks", icon: CheckSquare, moduleKey: "tasks" },
+  { label: "Documents", href: "/portal/documents", icon: FileText, moduleKey: "documents" },
+  { label: "Requests", href: "/portal/requests", icon: Inbox, moduleKey: "requests" },
+  { label: "Notifications", href: "/portal/notifications", icon: Bell, moduleKey: "notifications" },
+  { label: "Settings", href: "/portal/settings", icon: Settings, moduleKey: "settings" },
 ];
 
-interface AppShellProps {
+export interface AppShellProps {
   mode: "admin" | "portal";
   appName?: string;
   logoUrl?: string | null;
@@ -123,7 +135,11 @@ interface AppShellProps {
     roles: string[];
     permissions: string[];
     isAdminOrRep: boolean;
+    avatarUrl?: string | null;
+    authSource?: "supabase" | "student_session";
   };
+  hiddenPortalModules?: string[];
+  portalModules?: Partial<Record<PortalModuleKey, PortalModuleConfig>>;
   unreadNotifications: number;
   children: React.ReactNode;
 }
@@ -135,43 +151,119 @@ function getUserInitials(name: string): string {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function resolveSafeImageUrl(url?: string | null): string | null {
+  const candidate = url?.trim();
+  if (!candidate) return null;
+  if (candidate.startsWith("/") && !candidate.startsWith("//")) return candidate;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === "https:" ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+interface UserAvatarProps {
+  avatarUrl: string | null;
+  avatarError: boolean;
+  onAvatarError: () => void;
+  fullName: string;
+  initials: string;
+  sizeClass?: string;
+}
+
+function UserAvatar({
+  avatarUrl,
+  avatarError,
+  onAvatarError,
+  fullName,
+  initials,
+  sizeClass = "h-8 w-8",
+}: UserAvatarProps) {
+  if (avatarUrl && !avatarError) {
+    return (
+      <div
+        className={cn(
+          "relative shrink-0 overflow-hidden rounded-full border border-aurora-violet/35 bg-muted shadow-sm",
+          sizeClass
+        )}
+      >
+        <Image
+          src={avatarUrl}
+          alt={fullName}
+          width={36}
+          height={36}
+          unoptimized
+          onError={onAvatarError}
+          className="h-full w-full object-cover"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-full border border-aurora-violet/30 bg-gradient-to-br from-aurora-violet/20 via-aurora-blue/15 to-aurora-cyan/20 text-xs font-semibold text-foreground",
+        sizeClass
+      )}
+    >
+      {initials}
+    </div>
+  );
+}
+
 export function AppShell({
   mode,
   appName,
   logoUrl,
   user,
+  hiddenPortalModules,
+  portalModules,
   unreadNotifications,
   children,
 }: AppShellProps) {
   const resolvedAppName = appName?.trim() || "BatchSphere";
-  const resolvedLogoUrl = React.useMemo(() => {
-    const candidate = logoUrl?.trim();
-    if (!candidate) return null;
-    if (candidate.startsWith("/") && !candidate.startsWith("//")) return candidate;
-    try {
-      const parsed = new URL(candidate);
-      return parsed.protocol === "https:" ? candidate : null;
-    } catch {
-      return null;
-    }
-  }, [logoUrl]);
+  const resolvedLogoUrl = React.useMemo(() => resolveSafeImageUrl(logoUrl), [logoUrl]);
+  const resolvedAvatarUrl = React.useMemo(
+    () => resolveSafeImageUrl(user.avatarUrl),
+    [user.avatarUrl]
+  );
+
   const pathname = usePathname();
   const router = useRouter();
-  const { resolvedTheme, setTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [avatarError, setAvatarError] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
+
+  React.useEffect(() => {
+    setAvatarError(false);
+  }, [resolvedAvatarUrl]);
 
   const permSet = React.useMemo(() => new Set(user.permissions), [user.permissions]);
 
   const navGroups: NavGroup[] = React.useMemo(() => {
     if (mode === "portal") {
-      return [{ label: "Portal", items: PORTAL_NAV }];
+      const hiddenSet = new Set(hiddenPortalModules ?? []);
+      const visiblePortalItems = PORTAL_NAV.filter((item) => {
+        if (hiddenSet.has(item.href)) return false;
+        if (item.moduleKey && hiddenSet.has(item.moduleKey)) return false;
+        if (item.moduleKey && item.moduleKey !== "settings" && portalModules) {
+          const modCfg = portalModules[item.moduleKey];
+          if (modCfg && (modCfg.enabled === false || modCfg.visibility === "hidden")) {
+            return false;
+          }
+        }
+        return true;
+      });
+      return [{ label: "Portal", items: visiblePortalItems }];
     }
     const can = (perm?: string) => !perm || permSet.has("*") || permSet.has(perm);
     return ADMIN_NAV_GROUPS.map((group) => ({
       label: group.label,
       items: group.items.filter((item) => can(item.permission)),
     })).filter((group) => group.items.length > 0);
-  }, [mode, permSet]);
+  }, [mode, permSet, hiddenPortalModules, portalModules]);
 
   React.useEffect(() => {
     if (!mobileOpen) return;
@@ -183,14 +275,35 @@ export function AppShell({
   }, [mobileOpen]);
 
   const handleSignOut = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push("/login");
-    router.refresh();
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      if (user.authSource === "student_session") {
+        await fetch("/api/student-auth/logout", { method: "POST" }).catch(() => null);
+        router.push("/");
+        router.refresh();
+        return;
+      }
+
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
+      const supabase = createClient();
+      await supabase.auth.signOut().catch(() => null);
+      router.push(mode === "admin" ? "/admin/login" : "/");
+      router.refresh();
+    } finally {
+      setSigningOut(false);
+    }
   };
 
-  const roleLabel = user.roles[0]?.replace(/_/g, " ") ?? "Student";
+  const primaryRoleSlug = user.roles[0] ?? (mode === "admin" ? "admin" : "student");
+  const roleLabel = formatRoleLabel(primaryRoleSlug);
   const initials = getUserInitials(user.fullName);
+  const sidebarSubtitle =
+    mode === "admin"
+      ? isSuperAdmin(user.roles)
+        ? "Super Admin"
+        : "Admin Console"
+      : "Student Portal";
 
   const SidebarContent = (
     <div className="flex h-full flex-col">
@@ -218,7 +331,7 @@ export function AppShell({
               {resolvedAppName}
             </span>
             <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
-              {mode === "admin" ? "Batch Admin" : "Student Portal"}
+              {sidebarSubtitle}
             </span>
           </div>
         </Link>
@@ -254,7 +367,7 @@ export function AppShell({
                   aria-current={active ? "page" : undefined}
                   onClick={() => setMobileOpen(false)}
                   className={cn(
-                    "group relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-all aurora-ring",
+                    "group relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-all duration-200 aurora-ring",
                     active
                       ? "border border-aurora-violet/25 bg-gradient-to-r from-aurora-violet/15 via-aurora-blue/10 to-transparent text-foreground shadow-sm"
                       : "border border-transparent text-muted-foreground hover:bg-accent/60 hover:text-foreground"
@@ -282,7 +395,7 @@ export function AppShell({
         ))}
       </nav>
 
-      <div className="border-t border-border/60 p-3 space-y-2">
+      <div className="space-y-2 border-t border-border/60 p-3">
         {user.isAdminOrRep && (
           <Link
             href={mode === "admin" ? "/portal" : "/admin"}
@@ -294,60 +407,19 @@ export function AppShell({
           </Link>
         )}
 
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger asChild>
-            <button
-              type="button"
-              className="flex w-full items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1.5 text-left transition-colors hover:border-border/60 hover:bg-accent/60 aurora-ring"
-            >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-aurora-violet/30 bg-gradient-to-br from-aurora-violet/20 via-aurora-blue/15 to-aurora-cyan/20 text-xs font-semibold text-foreground">
-                  {initials}
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-medium text-foreground">{user.fullName}</p>
-                  <p className="truncate text-[11px] capitalize text-muted-foreground">
-                    {roleLabel}
-                  </p>
-                </div>
-              </div>
-              <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-            </button>
-          </DropdownMenu.Trigger>
-
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              side="top"
-              align="start"
-              sideOffset={8}
-              className="glass-elevated z-50 w-56 rounded-lg border p-1.5 text-popover-foreground shadow-elevated animate-in fade-in-0 zoom-in-95"
-            >
-              <div className="px-2 py-1.5">
-                <p className="truncate text-xs font-semibold">{user.fullName}</p>
-                <p className="truncate text-[11px] text-muted-foreground">{user.email}</p>
-              </div>
-              <DropdownMenu.Separator className="my-1 h-px bg-border/60" />
-              {user.isAdminOrRep && (
-                <DropdownMenu.Item asChild>
-                  <Link
-                    href={mode === "admin" ? "/portal" : "/admin"}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none transition-colors hover:bg-accent focus:bg-accent"
-                  >
-                    <ArrowLeftRight className="h-3.5 w-3.5 text-muted-foreground" />
-                    {mode === "admin" ? "Switch to Student Portal" : "Switch to Admin Panel"}
-                  </Link>
-                </DropdownMenu.Item>
-              )}
-              <DropdownMenu.Item
-                onSelect={handleSignOut}
-                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-destructive outline-none transition-colors hover:bg-destructive/10 focus:bg-destructive/10"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Sign out
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+        <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5">
+          <UserAvatar
+            avatarUrl={resolvedAvatarUrl}
+            avatarError={avatarError}
+            onAvatarError={() => setAvatarError(true)}
+            fullName={user.fullName}
+            initials={initials}
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-xs font-medium text-foreground">{user.fullName}</p>
+            <p className="truncate text-[11px] text-muted-foreground">{roleLabel}</p>
+          </div>
+        </div>
       </div>
     </div>
   );
@@ -413,22 +485,109 @@ export function AppShell({
                 )}
               </Link>
             </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => setTheme(resolvedTheme === "dark" ? "light" : "dark")}
-              title="Toggle theme"
-              aria-label="Toggle theme"
-              className="hover:bg-accent/70 aurora-ring"
-            >
-              <Sun className="h-4 w-4 rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
-              <Moon className="absolute h-4 w-4 rotate-90 scale-0 transition-all dark:rotate-0 dark:scale-100" />
-            </Button>
+
+            <ThemeToggle
+              resolveNextTheme={(resolvedTheme) =>
+                resolvedTheme === "dark" ? "light" : "dark"
+              }
+            />
+
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <button
+                  type="button"
+                  aria-label="Account menu"
+                  className="flex items-center gap-2 rounded-full border border-border/60 bg-background/60 p-1 pr-2 text-left transition-all duration-200 hover:border-aurora-violet/40 hover:bg-accent/60 aurora-ring"
+                >
+                  <UserAvatar
+                    avatarUrl={resolvedAvatarUrl}
+                    avatarError={avatarError}
+                    onAvatarError={() => setAvatarError(true)}
+                    fullName={user.fullName}
+                    initials={initials}
+                    sizeClass="h-7 w-7"
+                  />
+                  <span className="hidden max-w-[120px] truncate text-xs font-medium text-foreground sm:inline">
+                    {user.fullName}
+                  </span>
+                  <ChevronsUpDown className="hidden h-3.5 w-3.5 text-muted-foreground sm:inline" />
+                </button>
+              </DropdownMenu.Trigger>
+
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content
+                  side="bottom"
+                  align="end"
+                  sideOffset={8}
+                  className="glass-elevated z-50 w-64 rounded-lg border p-1.5 text-popover-foreground shadow-elevated animate-in fade-in-0 zoom-in-95"
+                >
+                  <div className="flex items-center gap-2.5 px-2 py-2">
+                    <UserAvatar
+                      avatarUrl={resolvedAvatarUrl}
+                      avatarError={avatarError}
+                      onAvatarError={() => setAvatarError(true)}
+                      fullName={user.fullName}
+                      initials={initials}
+                      sizeClass="h-9 w-9"
+                    />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {user.fullName}
+                      </p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {user.email}
+                      </p>
+                      <Badge
+                        variant="secondary"
+                        className="mt-1 px-1.5 py-0 text-[10px] font-medium"
+                      >
+                        {roleLabel}
+                      </Badge>
+                    </div>
+                  </div>
+
+                  <DropdownMenu.Separator className="my-1 h-px bg-border/60" />
+
+                  <DropdownMenu.Item asChild>
+                    <Link
+                      href="/portal/profile"
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none transition-colors hover:bg-accent focus:bg-accent"
+                    >
+                      <User className="h-3.5 w-3.5 text-muted-foreground" />
+                      My Profile
+                    </Link>
+                  </DropdownMenu.Item>
+
+                  {user.isAdminOrRep && (
+                    <DropdownMenu.Item asChild>
+                      <Link
+                        href={mode === "admin" ? "/portal" : "/admin"}
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none transition-colors hover:bg-accent focus:bg-accent"
+                      >
+                        <ArrowLeftRight className="h-3.5 w-3.5 text-muted-foreground" />
+                        {mode === "admin" ? "Switch to Student Portal" : "Switch to Admin Panel"}
+                      </Link>
+                    </DropdownMenu.Item>
+                  )}
+
+                  <DropdownMenu.Separator className="my-1 h-px bg-border/60" />
+
+                  <DropdownMenu.Item
+                    disabled={signingOut}
+                    onSelect={handleSignOut}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-destructive outline-none transition-colors hover:bg-destructive/10 focus:bg-destructive/10 data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    {signingOut ? "Signing out..." : "Sign out"}
+                  </DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
           </div>
         </header>
 
         <main className="flex-1 p-4 lg:p-6">
-          <div className="mx-auto max-w-7xl space-y-6">{children}</div>
+          <div className="aurora-page-enter mx-auto max-w-7xl space-y-6">{children}</div>
         </main>
       </div>
     </div>

@@ -41,14 +41,38 @@ export const studentSchema = z.object({
   emergency_contact: z.string().max(250).optional().nullable(),
 });
 
+export const contentVisibilityStatusSchema = z.enum([
+  "draft",
+  "published",
+  "hidden",
+  "archived",
+]);
+
 export const announcementSchema = z.object({
   title: z.string().trim().min(3, "Title must be at least 3 characters").max(200),
   content: z.string().trim().min(10, "Content must be at least 10 characters").max(10000),
   category: z.string().trim().min(2).max(50).default("general"),
   priority: z.enum(["normal", "important", "urgent"]).default("normal"),
   is_pinned: z.boolean().default(false),
+  visibility_status: contentVisibilityStatusSchema.optional(),
   target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
 });
+
+export const announcementPatchSchema = z
+  .object({
+    id: z.string().uuid("Valid announcement ID is required"),
+    visibility_status: contentVisibilityStatusSchema.optional(),
+    target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+    is_pinned: z.boolean().optional(),
+  })
+  .strict()
+  .refine(
+    (val) =>
+      val.visibility_status !== undefined ||
+      val.target_department_id !== undefined ||
+      val.is_pinned !== undefined,
+    { message: "At least one update field must be provided" }
+  );
 
 export const eventSchema = z
   .object({
@@ -61,6 +85,8 @@ export const eventSchema = z
     end_time: z.string().min(1, "End time is required").max(64),
     capacity: z.coerce.number().int().positive().max(100000).optional().nullable(),
     registration_required: z.boolean().default(false),
+    visibility_status: contentVisibilityStatusSchema.optional(),
+    target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
   })
   .refine((data) => Number.isFinite(Date.parse(data.start_time)), {
     message: "Invalid start time",
@@ -74,6 +100,20 @@ export const eventSchema = z
     message: "End time must be on or after start time",
     path: ["end_time"],
   });
+
+export const eventPatchSchema = z
+  .object({
+    id: z.string().uuid("Valid event ID is required"),
+    visibility_status: contentVisibilityStatusSchema.optional(),
+    target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+  })
+  .strict()
+  .refine(
+    (val) =>
+      val.visibility_status !== undefined ||
+      val.target_department_id !== undefined,
+    { message: "At least one update field must be provided" }
+  );
 
 export const taskSchema = z.object({
   title: z.string().trim().min(3, "Task title is required").max(200),
@@ -90,7 +130,23 @@ export const taskSchema = z.object({
   priority: z.enum(["low", "medium", "high"]).default("medium"),
   max_score: z.coerce.number().positive().max(10000).optional().nullable(),
   allow_submissions: z.boolean().default(true),
+  visibility_status: contentVisibilityStatusSchema.optional(),
+  target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
 });
+
+export const taskPatchSchema = z
+  .object({
+    id: z.string().uuid("Valid task ID is required"),
+    visibility_status: contentVisibilityStatusSchema.optional(),
+    target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+  })
+  .strict()
+  .refine(
+    (val) =>
+      val.visibility_status !== undefined ||
+      val.target_department_id !== undefined,
+    { message: "At least one update field must be provided" }
+  );
 
 export const studentRequestSchema = z.object({
   request_type: z.enum(["verification", "transcript", "department_change", "leave", "general"]),
@@ -186,12 +242,57 @@ export const registrationPolicySettingsSchema = z
   })
   .strict();
 
+export const PORTAL_MODULE_KEYS = [
+  "directory",
+  "academics",
+  "department_selection",
+  "announcements",
+  "surveys",
+  "events",
+  "tasks",
+  "documents",
+  "requests",
+  "notifications",
+] as const;
+
+export const portalModuleVisibilitySchema = z.enum([
+  "visible",
+  "hidden",
+  "read_only",
+  "maintenance",
+]);
+
+export const portalModuleConfigSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    visibility: portalModuleVisibilitySchema.default("visible"),
+    maintenance_message: z.string().trim().max(300).optional(),
+  })
+  .strict();
+
+export const portalModulesSchema = z
+  .object({
+    directory: portalModuleConfigSchema,
+    academics: portalModuleConfigSchema,
+    department_selection: portalModuleConfigSchema,
+    announcements: portalModuleConfigSchema,
+    surveys: portalModuleConfigSchema,
+    events: portalModuleConfigSchema,
+    tasks: portalModuleConfigSchema,
+    documents: portalModuleConfigSchema,
+    requests: portalModuleConfigSchema,
+    notifications: portalModuleConfigSchema,
+  })
+  .partial()
+  .strict();
+
 export const portalPolicySettingsSchema = z
   .object({
     portal_maintenance_mode: z.boolean(),
     maintenance_message: z.string().trim().min(5).max(500),
     allow_unverified_announcements: z.boolean(),
     allow_unverified_document_access: z.boolean(),
+    portal_modules: portalModulesSchema.optional(),
   })
   .strict();
 

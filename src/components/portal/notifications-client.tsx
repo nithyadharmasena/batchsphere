@@ -11,8 +11,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/utils";
 
 export function PortalNotificationsClient({
+  authSource = "supabase",
   notifications,
 }: {
+  authSource?: "supabase" | "student_session";
   notifications: Array<{
     id: string;
     title: string;
@@ -35,6 +37,22 @@ export function PortalNotificationsClient({
     if (busyId || markingAll) return;
     setBusyId(id);
     try {
+      if (authSource === "student_session") {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "mark_notification_read", notificationId: id }),
+        });
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) {
+          toast.error(payload?.error ?? "Could not mark notification as read.");
+          return;
+        }
+        toast.success("Marked as read");
+        router.refresh();
+        return;
+      }
+
       const supabase = createClient();
       const { error } = await supabase
         .from("notifications")
@@ -57,6 +75,25 @@ export function PortalNotificationsClient({
     if (unreadIds.length === 0 || markingAll || busyId) return;
     setMarkingAll(true);
     try {
+      if (authSource === "student_session") {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "mark_all_notifications_read",
+            notificationIds: unreadIds,
+          }),
+        });
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) {
+          toast.error(payload?.error ?? "Could not mark notifications as read.");
+          return;
+        }
+        toast.success("All notifications marked as read");
+        router.refresh();
+        return;
+      }
+
       const supabase = createClient();
       const { error } = await supabase
         .from("notifications")

@@ -1,10 +1,36 @@
-import { requireAuth } from "@/lib/auth/permissions";
-import { createClient } from "@/lib/supabase/server";
+import {
+  createPortalDataClient,
+  getPortalModuleState,
+  hasPortalAdminBypass,
+  requirePortalActor,
+} from "@/lib/auth/portal-auth";
+import { getPortalPolicy } from "@/lib/settings";
 import { PortalRequestsClient } from "@/components/portal/requests-client";
+import {
+  PortalAdminPreviewBanner,
+  PortalModuleGuardView,
+  PortalReadOnlyBanner,
+} from "@/components/portal/portal-empty-state";
 
 export default async function PortalRequestsPage() {
-  const ctx = await requireAuth();
-  const supabase = await createClient();
+  const ctx = await requirePortalActor();
+  const [supabase, portalPolicy] = await Promise.all([
+    createPortalDataClient(ctx),
+    getPortalPolicy(),
+  ]);
+
+  const moduleState = getPortalModuleState(portalPolicy, "requests");
+  const adminBypass = hasPortalAdminBypass(ctx);
+
+  if (!adminBypass && (moduleState.isHidden || moduleState.isMaintenance)) {
+    return (
+      <PortalModuleGuardView
+        moduleTitle="Student Requests"
+        mode={moduleState.isMaintenance ? "maintenance" : "hidden"}
+        message={moduleState.maintenanceMessage}
+      />
+    );
+  }
 
   const { data: requests, error } = ctx.studentId
     ? await supabase
@@ -16,13 +42,17 @@ export default async function PortalRequestsPage() {
     : { data: [], error: null };
 
   return (
-    <div className="space-y-6">
+    <div className="aurora-page-enter space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Student Requests</h1>
         <p className="text-sm text-muted-foreground">
           Submit official requests to batch representatives and track resolution status.
         </p>
       </div>
+      {adminBypass && (moduleState.isHidden || moduleState.isMaintenance) && (
+        <PortalAdminPreviewBanner status={moduleState.visibility} />
+      )}
+      {moduleState.isReadOnly && <PortalReadOnlyBanner section="Student Requests" />}
       {error && (
         <div
           role="alert"
@@ -31,7 +61,11 @@ export default async function PortalRequestsPage() {
           Unable to load your requests right now. Please refresh to try again.
         </div>
       )}
-      <PortalRequestsClient studentId={ctx.studentId} requests={requests ?? []} />
+      <PortalRequestsClient
+        studentId={moduleState.isReadOnly && !adminBypass ? null : ctx.studentId}
+        authSource={ctx.authSource}
+        requests={requests ?? []}
+      />
     </div>
   );
 }

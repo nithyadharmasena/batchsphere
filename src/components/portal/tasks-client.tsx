@@ -22,10 +22,12 @@ function isValidHttpUrl(raw: string): boolean {
 
 export function PortalTasksClient({
   studentId,
+  authSource = "supabase",
   tasks,
   submittedTaskIds,
 }: {
   studentId: string | null;
+  authSource?: "supabase" | "student_session";
   tasks: Array<{
     id: string;
     title: string;
@@ -53,6 +55,26 @@ export function PortalTasksClient({
 
     setBusyId(taskId);
     try {
+      if (authSource === "student_session") {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "submit_task",
+            taskId,
+            submissionUrl: trimmedUrl || null,
+          }),
+        });
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) {
+          toast.error(payload?.error ?? "Could not submit task.");
+          return;
+        }
+        toast.success("Task submitted");
+        router.refresh();
+        return;
+      }
+
       const supabase = createClient();
       const { error } = await supabase.from("task_submissions").upsert(
         {

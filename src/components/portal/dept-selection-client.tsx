@@ -16,6 +16,7 @@ interface SavedPreference {
 
 interface Props {
   studentId: string | null;
+  authSource?: "supabase" | "student_session";
   cycles: Array<{ id: string; title: string; submission_deadline: string; status: string }>;
   departments: Array<{ id: string; code: string; name: string; capacity: number }>;
   savedPreferences?: SavedPreference[];
@@ -36,6 +37,7 @@ function resolveInitialChoices(savedPreferences: SavedPreference[]): [string, st
 
 export function PortalDeptSelectionClient({
   studentId,
+  authSource = "supabase",
   cycles,
   departments,
   savedPreferences = [],
@@ -83,6 +85,27 @@ export function PortalDeptSelectionClient({
 
     setSaving(true);
     try {
+      if (authSource === "student_session") {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "replace_department_preferences",
+            cycleId: activeCycle.id,
+            departmentIds: selected,
+          }),
+        });
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) {
+          const msg = payload?.error ?? "Failed to save department preferences.";
+          setErrorMessage(msg);
+          return toast.error(msg);
+        }
+        toast.success("Department preferences submitted");
+        router.refresh();
+        return;
+      }
+
       const supabase = createClient();
       const rpc = supabase.rpc.bind(supabase) as unknown as (
         fn: "replace_department_preferences",

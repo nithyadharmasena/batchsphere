@@ -6,11 +6,14 @@ export default async function AdminEventsPage() {
   const ctx = await requirePermission("events.manage");
   const supabase = await createClient();
 
-  const { data: events, error } = await supabase
-    .from("events")
-    .select("*, event_registrations(id)")
-    .order("start_time", { ascending: true })
-    .limit(200);
+  const [{ data: events, error }, { data: departments, error: deptErr }] = await Promise.all([
+    supabase
+      .from("events")
+      .select("*, event_registrations(id)")
+      .order("start_time", { ascending: true })
+      .limit(200),
+    supabase.from("departments").select("id, code, name").order("code"),
+  ]);
 
   return (
     <div className="space-y-6">
@@ -20,7 +23,7 @@ export default async function AdminEventsPage() {
           Schedule batch meetings, workshops, and track student registrations.
         </p>
       </div>
-      {error && (
+      {(error || deptErr) && (
         <div
           role="alert"
           className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
@@ -28,7 +31,11 @@ export default async function AdminEventsPage() {
           Unable to load events right now. Please refresh to try again.
         </div>
       )}
-      <EventsAdminManager userId={ctx.userId} events={events ?? []} />
+      <EventsAdminManager
+        userId={ctx.userId}
+        events={events ?? []}
+        departments={departments ?? []}
+      />
     </div>
   );
 }

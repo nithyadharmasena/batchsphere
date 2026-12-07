@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import { recordAuditLog } from "@/lib/audit";
+import { getClientIp } from "@/lib/security/rate-limit";
 import {
   representativeAssignSchema,
   representativeRevokeSchema,
@@ -48,8 +49,23 @@ export async function POST(request: Request) {
   }
 
   if (role.slug === "batch_owner" && !ctx.roles.includes("batch_owner")) {
+    await recordAuditLog({
+      actorId: ctx.userId,
+      actorType: "admin",
+      action: "ASSIGN_ROLE_DENIED",
+      category: "security",
+      status: "denied",
+      entityType: "user_role",
+      metadata: {
+        target_profile_id: parsed.data.profile_id,
+        role_slug: role.slug,
+        reason: "requires_super_admin",
+      },
+      ipAddress: getClientIp(request),
+      userAgent: request.headers.get("user-agent"),
+    });
     return NextResponse.json(
-      { error: "Only Batch Owner can assign the batch_owner role" },
+      { error: "Only Super Admin can assign the Super Admin role" },
       { status: 403 }
     );
   }
@@ -80,10 +96,15 @@ export async function POST(request: Request) {
 
   await recordAuditLog({
     actorId: ctx.userId,
+    actorType: "admin",
     action: "ASSIGN_ROLE",
+    category: "rbac",
+    status: "success",
     entityType: "user_role",
     entityId: data.id,
-    newValues: { ...payload, role_slug: role.slug },
+    newValues: { ...payload, role_slug: role.slug, role_name: role.name },
+    ipAddress: getClientIp(request),
+    userAgent: request.headers.get("user-agent"),
   });
 
   return NextResponse.json({ ok: true, data }, { status: 201 });
@@ -134,8 +155,24 @@ export async function DELETE(request: Request) {
 
   const roleObj = existing.role as unknown as { slug?: string; name?: string } | null;
   if (roleObj?.slug === "batch_owner" && !ctx.roles.includes("batch_owner")) {
+    await recordAuditLog({
+      actorId: ctx.userId,
+      actorType: "admin",
+      action: "REVOKE_ROLE_DENIED",
+      category: "security",
+      status: "denied",
+      entityType: "user_role",
+      entityId: existing.id,
+      metadata: {
+        target_profile_id: existing.profile_id,
+        role_slug: roleObj.slug,
+        reason: "requires_super_admin",
+      },
+      ipAddress: getClientIp(request),
+      userAgent: request.headers.get("user-agent"),
+    });
     return NextResponse.json(
-      { error: "Only Batch Owner can revoke the batch_owner role" },
+      { error: "Only Super Admin can revoke the Super Admin role" },
       { status: 403 }
     );
   }
@@ -155,14 +192,20 @@ export async function DELETE(request: Request) {
 
   await recordAuditLog({
     actorId: ctx.userId,
+    actorType: "admin",
     action: "REVOKE_ROLE",
+    category: "rbac",
+    status: "success",
     entityType: "user_role",
     entityId: existing.id,
     oldValues: {
       profile_id: existing.profile_id,
       role_id: existing.role_id,
       role_slug: roleObj?.slug ?? null,
+      role_name: roleObj?.name ?? null,
     },
+    ipAddress: getClientIp(request),
+    userAgent: request.headers.get("user-agent"),
   });
 
   return NextResponse.json({ ok: true, id: existing.id });
@@ -174,8 +217,19 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   }
   if (!hasPermission(ctx, "roles.manage") || !ctx.roles.includes("batch_owner")) {
+    await recordAuditLog({
+      actorId: ctx.userId,
+      actorType: "admin",
+      action: "TOGGLE_ROLE_PERMISSION_DENIED",
+      category: "security",
+      status: "denied",
+      entityType: "role_permission",
+      metadata: { reason: "requires_super_admin" },
+      ipAddress: getClientIp(request),
+      userAgent: request.headers.get("user-agent"),
+    });
     return NextResponse.json(
-      { error: "Only Batch Owner can modify role permissions" },
+      { error: "Only Super Admin can modify role permissions" },
       { status: 403 }
     );
   }
@@ -198,18 +252,20 @@ export async function PATCH(request: Request) {
   const { role_id, permission_id, enabled } = parsed.data;
   const supabase = await createClient();
 
-  const { data: role, error: roleErr } = await supabase
-    .from("roles")
-    .select("id, slug")
-    .eq("id", role_id)
-    .maybeSingle();
+  const [{ data: role, error: roleErr }, { data: perm, error: permErr }] = await Promise.all([
+    supabase.from("roles").select("id, slug, name").eq("id", role_id).maybeSingle(),
+    supabase.from("permissions").select("id, key").eq("id", permission_id).maybeSingle(),
+  ]);
 
-  if (roleErr) {
-    console.error("[admin/representatives] Failed to load role for permission toggle:", roleErr.message);
+  if (roleErr || permErr) {
+    console.error("[admin/representatives] Failed to load role/permission:", {
+      roleErr: roleErr?.message,
+      permErr: permErr?.message,
+    });
     return NextResponse.json({ error: "Failed to load role details." }, { status: 500 });
   }
-  if (!role) {
-    return NextResponse.json({ error: "Role not found" }, { status: 404 });
+  if (!role || !perm) {
+    return NextResponse.json({ error: "Role or permission not found" }, { status: 404 });
   }
   if (role.slug === "batch_owner" || role.slug === "student") {
     return NextResponse.json(
@@ -252,10 +308,21 @@ export async function PATCH(request: Request) {
 
   await recordAuditLog({
     actorId: ctx.userId,
+    actorType: "admin",
     action: enabled ? "GRANT_ROLE_PERMISSION" : "REVOKE_ROLE_PERMISSION",
+    category: "rbac",
+    status: "success",
     entityType: "role_permission",
     entityId: `${role_id}:${permission_id}`,
-    newValues: { role_id, permission_id, enabled },
+    newValues: {
+      role_id,
+      role_slug: role.slug,
+      permission_id,
+      permission_key: perm.key,
+      enabled,
+    },
+    ipAddress: getClientIp(request),
+    userAgent: request.headers.get("user-agent"),
   });
 
   return NextResponse.json({ ok: true, enabled });

@@ -24,6 +24,8 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       user={{
         fullName: ctx.fullName,
         email: ctx.email,
+        avatarUrl: ctx.avatarUrl,
+        authSource: "supabase",
         roles: ctx.roles,
         permissions: Array.from(ctx.permissions),
         isAdminOrRep: ctx.isAdminOrRep,

@@ -12,11 +12,26 @@ import {
 } from "@/lib/validations/schemas";
 import type {
   GpaPolicySettings,
+  PortalModuleConfig,
+  PortalModuleKey,
   PortalPolicySettings,
   RegistrationPolicySettings,
   SystemSettingKey,
   SystemSettingsMap,
 } from "@/types/database";
+
+export const DEFAULT_PORTAL_MODULES: Record<PortalModuleKey, PortalModuleConfig> = {
+  directory: { enabled: true, visibility: "visible" },
+  academics: { enabled: true, visibility: "visible" },
+  department_selection: { enabled: true, visibility: "visible" },
+  announcements: { enabled: true, visibility: "visible" },
+  surveys: { enabled: true, visibility: "visible" },
+  events: { enabled: true, visibility: "visible" },
+  tasks: { enabled: true, visibility: "visible" },
+  documents: { enabled: true, visibility: "visible" },
+  requests: { enabled: true, visibility: "visible" },
+  notifications: { enabled: true, visibility: "visible" },
+};
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsMap = {
   batch_info: {
@@ -38,6 +53,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsMap = {
     maintenance_message: "The student portal is undergoing scheduled maintenance.",
     allow_unverified_announcements: true,
     allow_unverified_document_access: false,
+    portal_modules: DEFAULT_PORTAL_MODULES,
   },
   gpa_policy: {
     decimal_places: 2,
@@ -89,6 +105,34 @@ export function mergeAndValidateSetting<K extends SystemSettingKey>(
           ...defPrefs.default_notification_channels,
           ...rawChannels,
         },
+      };
+    } else if (key === "portal_policy") {
+      const defPortal = DEFAULT_SYSTEM_SETTINGS.portal_policy;
+      const defModules = defPortal.portal_modules ?? DEFAULT_PORTAL_MODULES;
+      const rawModules =
+        rawObj.portal_modules &&
+        typeof rawObj.portal_modules === "object" &&
+        !Array.isArray(rawObj.portal_modules)
+          ? (rawObj.portal_modules as Record<string, unknown>)
+          : null;
+      const mergedModules: Record<string, unknown> = { ...defModules };
+      if (rawModules) {
+        for (const [modKey, modVal] of Object.entries(rawModules)) {
+          const baseMod = (defModules as Record<string, PortalModuleConfig>)[modKey];
+          if (baseMod && modVal && typeof modVal === "object" && !Array.isArray(modVal)) {
+            mergedModules[modKey] = {
+              ...baseMod,
+              ...(modVal as Record<string, unknown>),
+            };
+          } else {
+            mergedModules[modKey] = modVal;
+          }
+        }
+      }
+      candidate = {
+        ...defPortal,
+        ...rawObj,
+        portal_modules: mergedModules,
       };
     } else {
       candidate = { ...defaults, ...rawObj };

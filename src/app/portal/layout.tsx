@@ -1,5 +1,9 @@
-import { hasPermission, requireAuth } from "@/lib/auth/permissions";
-import { createClient } from "@/lib/supabase/server";
+import { hasPermission } from "@/lib/auth/permissions";
+import {
+  createPortalDataClient,
+  getHiddenPortalModules,
+  requirePortalActor,
+} from "@/lib/auth/portal-auth";
 import { getAppBranding, getPortalPolicy } from "@/lib/settings";
 import { AppShell } from "@/components/layout/app-shell";
 import { PortalMaintenanceView } from "@/components/portal/maintenance-view";
@@ -8,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {
   const [ctx, branding, portalPolicy] = await Promise.all([
-    requireAuth(),
+    requirePortalActor(),
     getAppBranding(),
     getPortalPolicy(),
   ]);
@@ -18,17 +22,23 @@ export default async function PortalLayout({ children }: { children: React.React
       <PortalMaintenanceView
         appName={branding.appName}
         message={portalPolicy.maintenance_message}
+        authSource={ctx.authSource}
       />
     );
   }
 
-  const supabase = await createClient();
+  let unreadCount = 0;
+  if (ctx.profileId) {
+    const supabase = await createPortalDataClient(ctx);
+    const { count } = await supabase
+      .from("notifications")
+      .select("*", { count: "exact", head: true })
+      .eq("recipient_id", ctx.profileId)
+      .eq("is_read", false);
+    unreadCount = count ?? 0;
+  }
 
-  const { count } = await supabase
-    .from("notifications")
-    .select("*", { count: "exact", head: true })
-    .eq("recipient_id", ctx.userId)
-    .eq("is_read", false);
+  const hiddenPortalModules = getHiddenPortalModules(portalPolicy, ctx);
 
   return (
     <AppShell
@@ -37,12 +47,16 @@ export default async function PortalLayout({ children }: { children: React.React
       logoUrl={branding.logoUrl}
       user={{
         fullName: ctx.fullName,
-        email: ctx.email,
+        email: ctx.email || ctx.registrationNumber || "",
         roles: ctx.roles,
         permissions: Array.from(ctx.permissions),
         isAdminOrRep: ctx.isAdminOrRep,
+        avatarUrl: ctx.avatarUrl,
+        authSource: ctx.authSource,
       }}
-      unreadNotifications={count ?? 0}
+      hiddenPortalModules={hiddenPortalModules}
+      portalModules={portalPolicy.portal_modules}
+      unreadNotifications={unreadCount}
     >
       {children}
     </AppShell>

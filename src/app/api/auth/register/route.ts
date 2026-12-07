@@ -136,7 +136,8 @@ export async function POST(request: Request) {
   const existingByReg = existingByRegRows?.[0] ?? null;
   if (
     existingByReg &&
-    (existingByReg.profile_id !== null || existingByReg.email.toLowerCase() !== email)
+    (existingByReg.profile_id !== null ||
+      (existingByReg.email?.toLowerCase() ?? null) !== email)
   ) {
     return NextResponse.json(
       { ok: true, message: NEUTRAL_CONFIRMATION_MESSAGE },

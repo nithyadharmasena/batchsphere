@@ -12,10 +12,12 @@ import { formatDateTime } from "@/lib/utils";
 
 export function PortalEventsClient({
   studentId,
+  authSource = "supabase",
   events,
   registeredEventIds,
 }: {
   studentId: string | null;
+  authSource?: "supabase" | "student_session";
   events: Array<{
     id: string;
     title: string;
@@ -36,6 +38,22 @@ export function PortalEventsClient({
     if (!studentId) return toast.error("Student profile required to RSVP");
     setBusyId(eventId);
     try {
+      if (authSource === "student_session") {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "rsvp_event", eventId }),
+        });
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) {
+          toast.error(payload?.error ?? "Could not complete RSVP.");
+          return;
+        }
+        toast.success("Registered for event");
+        router.refresh();
+        return;
+      }
+
       const supabase = createClient();
       const { error } = await supabase.from("event_registrations").upsert(
         { event_id: eventId, student_id: studentId, status: "registered" },

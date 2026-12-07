@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatDateTime } from "@/lib/utils";
+import type { ContentVisibilityStatus } from "@/types/database";
 
 interface Announcement {
   id: string;
@@ -24,10 +25,33 @@ interface Announcement {
   category: string;
   priority: string;
   is_pinned: boolean;
+  visibility_status?: ContentVisibilityStatus;
+  target_department_id?: string | null;
   published_at: string;
 }
 
 const ALL_DEPARTMENTS_SENTINEL = "__all__";
+
+const VISIBILITY_OPTIONS: Array<{ value: ContentVisibilityStatus; label: string }> = [
+  { value: "published", label: "Published" },
+  { value: "draft", label: "Draft" },
+  { value: "hidden", label: "Hidden" },
+  { value: "archived", label: "Archived" },
+];
+
+function visibilityBadgeVariant(status: ContentVisibilityStatus) {
+  switch (status) {
+    case "published":
+      return "success" as const;
+    case "hidden":
+      return "warning" as const;
+    case "archived":
+      return "outline" as const;
+    case "draft":
+    default:
+      return "secondary" as const;
+  }
+}
 
 export function AnnouncementsManager({
   initialItems,
@@ -41,10 +65,17 @@ export function AnnouncementsManager({
   const [title, setTitle] = React.useState("");
   const [content, setContent] = React.useState("");
   const [priority, setPriority] = React.useState("normal");
+  const [visibilityStatus, setVisibilityStatus] =
+    React.useState<ContentVisibilityStatus>("published");
   const [deptId, setDeptId] = React.useState("");
   const [isPinned, setIsPinned] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const deptById = React.useMemo(
+    () => new Map(departments.map((d) => [d.id, d])),
+    [departments]
+  );
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,6 +90,7 @@ export function AnnouncementsManager({
           content: content.trim(),
           priority,
           is_pinned: isPinned,
+          visibility_status: visibilityStatus,
           target_department_id: deptId || null,
         }),
       });
@@ -67,10 +99,13 @@ export function AnnouncementsManager({
         toast.error(body.error ?? "Failed to publish announcement");
         return;
       }
-      toast.success("Announcement published");
+      toast.success(
+        visibilityStatus === "published" ? "Announcement published" : "Announcement saved"
+      );
       setTitle("");
       setContent("");
       setPriority("normal");
+      setVisibilityStatus("published");
       setDeptId("");
       setIsPinned(false);
       router.refresh();
@@ -78,6 +113,35 @@ export function AnnouncementsManager({
       toast.error("Network error while publishing announcement");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handlePatch = async (
+    id: string,
+    patch: {
+      visibility_status?: ContentVisibilityStatus;
+      target_department_id?: string | null;
+    }
+  ) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const res = await fetch("/api/admin/announcements", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ...patch }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to update announcement");
+        return;
+      }
+      toast.success("Announcement visibility updated");
+      router.refresh();
+    } catch {
+      toast.error("Network error while updating announcement");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -132,7 +196,7 @@ export function AnnouncementsManager({
               onChange={(e) => setContent(e.target.value)}
             />
             <div className="flex flex-wrap items-end gap-3">
-              <div className="w-full space-y-1.5 sm:w-[175px]">
+              <div className="w-full space-y-1.5 sm:w-[165px]">
                 <label
                   htmlFor="announcement-priority"
                   className="block text-xs font-medium text-muted-foreground"
@@ -151,7 +215,33 @@ export function AnnouncementsManager({
                 </Select>
               </div>
 
-              <div className="w-full space-y-1.5 sm:w-[250px]">
+              <div className="w-full space-y-1.5 sm:w-[165px]">
+                <label
+                  htmlFor="announcement-visibility"
+                  className="block text-xs font-medium text-muted-foreground"
+                >
+                  Visibility
+                </label>
+                <Select
+                  value={visibilityStatus}
+                  onValueChange={(value) =>
+                    setVisibilityStatus(value as ContentVisibilityStatus)
+                  }
+                >
+                  <SelectTrigger id="announcement-visibility">
+                    <SelectValue placeholder="Visibility" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {VISIBILITY_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="w-full space-y-1.5 sm:w-[230px]">
                 <label
                   htmlFor="announcement-department"
                   className="block text-xs font-medium text-muted-foreground"
@@ -214,53 +304,126 @@ export function AnnouncementsManager({
         </Card>
       ) : (
         <div className="space-y-3">
-          {initialItems.map((item) => (
-            <Card key={item.id} className="transition-colors hover:border-aurora-violet/35">
-              <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2.5">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {item.is_pinned && (
-                      <Pin
-                        aria-label="Pinned announcement"
-                        className="h-3.5 w-3.5 shrink-0 text-aurora-violet dark:text-aurora-cyan"
-                      />
-                    )}
-                    <CardTitle className="text-base">{item.title}</CardTitle>
-                    <Badge
-                      variant={
-                        item.priority === "urgent"
-                          ? "destructive"
-                          : item.priority === "important"
-                            ? "warning"
-                            : "secondary"
-                      }
-                      className="capitalize"
-                    >
-                      {item.priority}
-                    </Badge>
+          {initialItems.map((item) => {
+            const currentVisibility: ContentVisibilityStatus =
+              item.visibility_status ?? "published";
+            const targetDept = item.target_department_id
+              ? deptById.get(item.target_department_id)
+              : null;
+
+            return (
+              <Card key={item.id} className="transition-colors hover:border-aurora-violet/35">
+                <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2.5">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {item.is_pinned && (
+                        <Pin
+                          aria-label="Pinned announcement"
+                          className="h-3.5 w-3.5 shrink-0 text-aurora-violet dark:text-aurora-cyan"
+                        />
+                      )}
+                      <CardTitle className="text-base">{item.title}</CardTitle>
+                      <Badge
+                        variant={
+                          item.priority === "urgent"
+                            ? "destructive"
+                            : item.priority === "important"
+                              ? "warning"
+                              : "secondary"
+                        }
+                        className="capitalize"
+                      >
+                        {item.priority}
+                      </Badge>
+                      <Badge
+                        variant={visibilityBadgeVariant(currentVisibility)}
+                        className="capitalize"
+                      >
+                        {currentVisibility}
+                      </Badge>
+                      <Badge variant="outline">
+                        {targetDept ? targetDept.code : "All Departments"}
+                      </Badge>
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDateTime(item.published_at)}
+                    </p>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {formatDateTime(item.published_at)}
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${item.title}`}
+                    disabled={busyId === item.id}
+                    onClick={() => void handleDelete(item.id)}
+                  >
+                    <Trash2 className="h-4 w-4 text-muted-foreground" />
+                  </Button>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
+                    {item.content}
                   </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${item.title}`}
-                  disabled={busyId === item.id}
-                  onClick={() => void handleDelete(item.id)}
-                >
-                  <Trash2 className="h-4 w-4 text-muted-foreground" />
-                </Button>
-              </CardHeader>
-              <CardContent>
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-                  {item.content}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
+                  <div className="flex flex-wrap items-center gap-2 border-t border-border/50 pt-2.5">
+                    <div className="w-full sm:w-40">
+                      <Select
+                        value={currentVisibility}
+                        disabled={busyId === item.id}
+                        onValueChange={(value) =>
+                          void handlePatch(item.id, {
+                            visibility_status: value as ContentVisibilityStatus,
+                          })
+                        }
+                      >
+                        <SelectTrigger
+                          aria-label={`Visibility for ${item.title}`}
+                          className="h-8 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {VISIBILITY_OPTIONS.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="w-full sm:w-52">
+                      <Select
+                        value={item.target_department_id || ALL_DEPARTMENTS_SENTINEL}
+                        disabled={busyId === item.id}
+                        onValueChange={(value) =>
+                          void handlePatch(item.id, {
+                            target_department_id:
+                              value === ALL_DEPARTMENTS_SENTINEL ? null : value,
+                          })
+                        }
+                      >
+                        <SelectTrigger
+                          aria-label={`Target department for ${item.title}`}
+                          className="h-8 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>
+                            All Departments
+                          </SelectItem>
+                          {departments.map((d) => (
+                            <SelectItem key={d.id} value={d.id}>
+                              {d.code} — {d.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

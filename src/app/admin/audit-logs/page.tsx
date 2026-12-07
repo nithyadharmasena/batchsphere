@@ -1,86 +1,71 @@
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth/permissions";
-import { Badge } from "@/components/ui/badge";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { formatDateTime } from "@/lib/utils";
+  AuditLogsViewer,
+  type AuditLogRow,
+} from "@/components/admin/audit-logs-viewer";
+
+export const dynamic = "force-dynamic";
+
+const INITIAL_PAGE_SIZE = 25;
+const RESTRICTED_CATEGORIES = ["security", "rbac", "auth_admin"] as const;
+const RESTRICTED_ACTIONS = [
+  "ASSIGN_ROLE",
+  "REVOKE_ROLE",
+  "TOGGLE_ROLE_PERMISSION",
+  "BOOTSTRAP_SUPER_ADMIN",
+  "ADMIN_LOGIN_DENIED",
+] as const;
 
 export default async function AdminAuditLogsPage() {
-  await requirePermission("audit_logs.view");
+  const ctx = await requirePermission("audit_logs.view");
+  const isSuperAdmin = ctx.roles.includes("batch_owner");
   const supabase = await createClient();
 
-  const { data: logs, error } = await supabase
+  let query = supabase
     .from("audit_logs")
-    .select("*, actor:profiles(full_name, email)")
-    .order("created_at", { ascending: false })
-    .limit(100);
+    .select(
+      "*, actor:profiles!audit_logs_actor_id_fkey(full_name, email), student_actor:students!audit_logs_student_actor_id_fkey(full_name, registration_number, student_id)",
+      { count: "exact" }
+    )
+    .order("created_at", { ascending: false });
+
+  if (!isSuperAdmin) {
+    query = query
+      .not("category", "in", `(${RESTRICTED_CATEGORIES.join(",")})`)
+      .not("action", "in", `(${RESTRICTED_ACTIONS.join(",")})`);
+  }
+
+  const { data: logs, count, error } = await query.range(0, INITIAL_PAGE_SIZE - 1);
+
+  if (error) {
+    console.error("[admin/audit-logs] Failed to load initial audit logs:", error.message);
+  }
+
+  const total = count ?? 0;
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Audit Logs</h1>
         <p className="text-sm text-muted-foreground">
-          Immutable log of administrative operations, role changes, and data imports.
+          Immutable log of administrative operations, student portal activity, role changes, and data imports.
         </p>
       </div>
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-        >
-          Unable to load audit logs right now. Please refresh to try again.
-        </div>
-      )}
-
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Timestamp</TableHead>
-            <TableHead>Actor</TableHead>
-            <TableHead>Action</TableHead>
-            <TableHead>Entity</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {(logs ?? []).length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={4} className="py-10 text-center text-muted-foreground">
-                No audit logs recorded yet.
-              </TableCell>
-            </TableRow>
-          ) : (
-            logs?.map((log) => {
-              const actor = log.actor as unknown as { full_name?: string; email?: string } | null;
-              return (
-                <TableRow key={log.id}>
-                  <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
-                    {formatDateTime(log.created_at)}
-                  </TableCell>
-                  <TableCell className="text-sm">
-                    {actor?.full_name ?? actor?.email ?? "System"}
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap">
-                    <Badge variant="outline" className="font-mono text-xs">
-                      {log.action}
-                    </Badge>
-                  </TableCell>
-                  <TableCell className="whitespace-nowrap text-xs capitalize text-muted-foreground">
-                    {log.entity_type.replace(/_/g, " ")}{" "}
-                    {log.entity_id ? `(${log.entity_id.slice(0, 8)})` : ""}
-                  </TableCell>
-                </TableRow>
-              );
-            })
-          )}
-        </TableBody>
-      </Table>
+      <AuditLogsViewer
+        initialLogs={(logs ?? []) as unknown as AuditLogRow[]}
+        initialPagination={{
+          page: 1,
+          limit: INITIAL_PAGE_SIZE,
+          total,
+          totalPages: Math.max(1, Math.ceil(total / INITIAL_PAGE_SIZE)),
+        }}
+        isSuperAdmin={isSuperAdmin}
+        initialError={
+          error ? "Unable to load audit logs right now. Please refresh to try again." : null
+        }
+      />
     </div>
   );
 }

@@ -43,7 +43,7 @@ export async function GET(request: Request) {
     registration_number: string;
     index_number: string | null;
     full_name: string;
-    email: string;
+    email: string | null;
     phone: string | null;
     status: string;
     verification_status: string;
@@ -93,7 +93,7 @@ export async function GET(request: Request) {
         s.registration_number,
         s.index_number ?? "",
         s.full_name,
-        s.email,
+        s.email ?? "",
         s.phone ?? "",
         dept?.code ?? "",
         s.status,

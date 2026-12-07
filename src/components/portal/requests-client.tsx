@@ -13,9 +13,11 @@ import { formatDateTime } from "@/lib/utils";
 
 export function PortalRequestsClient({
   studentId,
+  authSource = "supabase",
   requests,
 }: {
   studentId: string | null;
+  authSource?: "supabase" | "student_session";
   requests: Array<{
     id: string;
     request_type: string;
@@ -44,6 +46,30 @@ export function PortalRequestsClient({
 
     setSubmitting(true);
     try {
+      if (authSource === "student_session") {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "submit_request",
+            requestType,
+            subject: trimmedSubject,
+            description: trimmedDesc,
+          }),
+        });
+        const payload = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) {
+          toast.error(payload?.error ?? "Could not submit request.");
+          return;
+        }
+        toast.success("Request submitted");
+        setSubject("");
+        setDescription("");
+        setRequestType("general");
+        router.refresh();
+        return;
+      }
+
       const supabase = createClient();
       const { error } = await supabase.from("student_requests").insert({
         student_id: studentId,

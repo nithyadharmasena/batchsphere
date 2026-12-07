@@ -29,6 +29,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
+  PORTAL_MODULE_KEYS,
   batchInfoSettingsSchema,
   gpaPolicySettingsSchema,
   portalPolicySettingsSchema,
@@ -36,7 +37,74 @@ import {
   registrationPolicySettingsSchema,
   systemPreferencesSettingsSchema,
 } from "@/lib/validations/schemas";
-import type { SystemSettingKey, SystemSettingsMap } from "@/types/database";
+import type {
+  PortalModuleConfig,
+  PortalModuleKey,
+  PortalModuleVisibility,
+  SystemSettingKey,
+  SystemSettingsMap,
+} from "@/types/database";
+
+const PORTAL_MODULE_META: Record<
+  PortalModuleKey,
+  { label: string; description: string }
+> = {
+  directory: {
+    label: "Student Directory",
+    description: "Peer directory lookup and student profiles.",
+  },
+  academics: {
+    label: "Academics & GPA",
+    description: "Module enrolments, grades, and GPA calculator.",
+  },
+  department_selection: {
+    label: "Department Selection",
+    description: "Department preference submission and allocation rounds.",
+  },
+  announcements: {
+    label: "Announcements",
+    description: "Batch-wide and department-targeted announcements.",
+  },
+  surveys: {
+    label: "Surveys & Polls",
+    description: "Student feedback forms and batch polls.",
+  },
+  events: {
+    label: "Events & Calendar",
+    description: "Scheduled sessions, workshops, and RSVP tracking.",
+  },
+  tasks: {
+    label: "Tasks & Submissions",
+    description: "Assignments, deadlines, and student submissions.",
+  },
+  documents: {
+    label: "Documents & Resources",
+    description: "Shared academic handouts and batch files.",
+  },
+  requests: {
+    label: "Student Requests",
+    description: "Letters, verification, and administrative support requests.",
+  },
+  notifications: {
+    label: "Notifications",
+    description: "In-app alert feed and broadcast messages.",
+  },
+};
+
+function normalizePortalModules(
+  raw?: Partial<Record<PortalModuleKey, PortalModuleConfig>>
+): Record<PortalModuleKey, PortalModuleConfig> {
+  const result = {} as Record<PortalModuleKey, PortalModuleConfig>;
+  for (const key of PORTAL_MODULE_KEYS) {
+    const existing = raw?.[key];
+    result[key] = {
+      enabled: existing?.enabled ?? true,
+      visibility: existing?.visibility ?? "visible",
+      ...(existing?.maintenance_message ? { maintenance_message: existing.maintenance_message } : {}),
+    };
+  }
+  return result;
+}
 
 type TabId = "general" | "portal" | "academic" | "privacy" | "preferences";
 
@@ -671,6 +739,153 @@ export function SettingsManager() {
                   })
                 }
               />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle className="text-base">Student Portal Module Controls</CardTitle>
+                  <CardDescription>
+                    Enable, hide, set read-only, or place individual student portal modules into maintenance.
+                  </CardDescription>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    const resetModules = normalizePortalModules();
+                    setDraftSettings({
+                      ...draftSettings,
+                      portal_policy: {
+                        ...draftSettings.portal_policy,
+                        portal_modules: resetModules,
+                      },
+                    });
+                  }}
+                >
+                  Reset All to Visible
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {err("portal_policy.portal_modules")}
+              <div className="grid gap-3">
+                {PORTAL_MODULE_KEYS.map((moduleKey) => {
+                  const meta = PORTAL_MODULE_META[moduleKey];
+                  const modulesMap = normalizePortalModules(
+                    draftSettings.portal_policy.portal_modules
+                  );
+                  const modCfg = modulesMap[moduleKey];
+                  const updateModule = (patch: Partial<PortalModuleConfig>) => {
+                    const nextMod: PortalModuleConfig = {
+                      enabled: patch.enabled ?? modCfg.enabled,
+                      visibility: patch.visibility ?? modCfg.visibility,
+                    };
+                    const nextMsg =
+                      patch.maintenance_message !== undefined
+                        ? patch.maintenance_message
+                        : modCfg.maintenance_message;
+                    if (nextMsg && nextMsg.trim().length > 0) {
+                      nextMod.maintenance_message = nextMsg;
+                    }
+                    setDraftSettings({
+                      ...draftSettings,
+                      portal_policy: {
+                        ...draftSettings.portal_policy,
+                        portal_modules: {
+                          ...modulesMap,
+                          [moduleKey]: nextMod,
+                        },
+                      },
+                    });
+                  };
+
+                  return (
+                    <div
+                      key={moduleKey}
+                      className="flex flex-col gap-3 rounded-md border p-3 transition-colors hover:bg-muted/20"
+                    >
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <label
+                          htmlFor={`portal_module_enabled_${moduleKey}`}
+                          className="flex cursor-pointer items-start gap-3"
+                        >
+                          <input
+                            id={`portal_module_enabled_${moduleKey}`}
+                            type="checkbox"
+                            checked={modCfg.enabled}
+                            onChange={(e) =>
+                              updateModule({
+                                enabled: e.target.checked,
+                                visibility:
+                                  !e.target.checked && modCfg.visibility === "visible"
+                                    ? "hidden"
+                                    : e.target.checked && modCfg.visibility === "hidden"
+                                      ? "visible"
+                                      : modCfg.visibility,
+                              })
+                            }
+                            className="mt-1 h-4 w-4 rounded border-input accent-primary"
+                          />
+                          <div className="space-y-0.5">
+                            <span className="block text-sm font-medium">{meta.label}</span>
+                            <span className="block text-xs text-muted-foreground">
+                              {meta.description}
+                            </span>
+                          </div>
+                        </label>
+
+                        <div className="w-full sm:w-44">
+                          <Select
+                            value={modCfg.visibility}
+                            onValueChange={(value) =>
+                              updateModule({
+                                visibility: value as PortalModuleVisibility,
+                                enabled: value === "hidden" ? false : modCfg.enabled,
+                              })
+                            }
+                          >
+                            <SelectTrigger
+                              id={`portal_module_visibility_${moduleKey}`}
+                              aria-label={`${meta.label} visibility`}
+                            >
+                              <SelectValue placeholder="Visibility" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="visible">Visible</SelectItem>
+                              <SelectItem value="read_only">Read-Only</SelectItem>
+                              <SelectItem value="maintenance">Maintenance</SelectItem>
+                              <SelectItem value="hidden">Hidden</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+
+                      {modCfg.visibility === "maintenance" && (
+                        <div className="space-y-1 pl-7">
+                          <label
+                            htmlFor={`portal_module_msg_${moduleKey}`}
+                            className="text-xs font-medium text-muted-foreground"
+                          >
+                            Module Maintenance Message (optional)
+                          </label>
+                          <Input
+                            id={`portal_module_msg_${moduleKey}`}
+                            value={modCfg.maintenance_message ?? ""}
+                            onChange={(e) =>
+                              updateModule({ maintenance_message: e.target.value })
+                            }
+                            placeholder={`Custom notice when ${meta.label} is under maintenance`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </CardContent>
           </Card>
         </div>

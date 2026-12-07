@@ -345,14 +345,24 @@ test("Middleware returns 401 JSON for unauthenticated /api/*, 403 for cross-site
   assert.equal(unauthApiRes.headers.get("Cache-Control"), "no-store");
   assert.deepEqual(await unauthApiRes.json(), { error: "Unauthorized" });
 
-  // 2. Unauthenticated non-API page -> 307 redirect to /login?redirectTo=/portal
+  // 2. Unauthenticated non-API portal page -> 307 redirect to /?redirectTo=/portal
   const unauthPageRes = await middlewareMod.middleware(
     makeNextRequest("https://batchsphere.example/portal")
   );
   assert.equal(unauthPageRes.status, 307);
   assert.equal(
     unauthPageRes.headers.get("location"),
-    "https://batchsphere.example/login?redirectTo=%2Fportal"
+    "https://batchsphere.example/?redirectTo=%2Fportal"
+  );
+
+  // 2b. Unauthenticated /admin page -> 307 redirect to /admin/login?redirectTo=/admin
+  const unauthAdminRes = await middlewareMod.middleware(
+    makeNextRequest("https://batchsphere.example/admin")
+  );
+  assert.equal(unauthAdminRes.status, 307);
+  assert.equal(
+    unauthAdminRes.headers.get("location"),
+    "https://batchsphere.example/admin/login?redirectTo=%2Fadmin"
   );
 
   // 3. Cross-site mutation via Sec-Fetch-Site: cross-site -> 403 JSON
@@ -396,12 +406,33 @@ test("Middleware returns 401 JSON for unauthenticated /api/*, 403 for cross-site
   );
   assert.equal(sameOriginRegister.status, 200);
 
-  // 7. Public GET routes allowed unauthenticated
-  for (const pubPath of ["/api/health", "/login", "/register", "/auth/callback"]) {
+  // 7. Public GET routes allowed unauthenticated (including /, /admin/login, student-auth endpoints)
+  for (const pubPath of [
+    "/",
+    "/api/health",
+    "/login",
+    "/register",
+    "/admin/login",
+    "/auth/callback",
+    "/api/student-auth/login",
+    "/api/student-auth/logout",
+  ]) {
     const res = await middlewareMod.middleware(
       makeNextRequest(`https://batchsphere.example${pubPath}`)
     );
     assert.equal(res.status, 200, `Expected public path ${pubPath} to pass through`);
+  }
+
+  const middlewareSrc = readRepoFile("src/middleware.ts");
+  for (const requiredPub of [
+    '"/admin/login"',
+    '"/api/student-auth/login"',
+    '"/api/student-auth/logout"',
+  ]) {
+    assert.ok(
+      middlewareSrc.includes(requiredPub),
+      `Expected PUBLIC_PATHS in src/middleware.ts to include ${requiredPub}`
+    );
   }
 });
 

@@ -1,6 +1,11 @@
 import type {
+  AuditActorType,
+  AuditStatus,
+  ContentVisibilityStatus,
+  CustomFieldType,
   GlobalSearchResult,
   GradeRule,
+  ImportBatchStatus,
   RoleSlug,
   StudentStatus,
   VerificationStatus,
@@ -231,11 +236,23 @@ export type Database = {
           id: string;
           profile_id: string | null;
           registration_number: string;
+          student_id: string | null;
           index_number: string | null;
+          name_with_initials: string | null;
           full_name: string;
-          email: string;
+          good_name: string | null;
+          email: string | null;
+          nic_normalized: string | null;
+          date_of_birth: string | null;
+          gender: string | null;
+          district: string | null;
+          school: string | null;
+          z_score: number | null;
           phone: string | null;
+          whatsapp: string | null;
           personal_email: string | null;
+          guardian_name: string | null;
+          guardian_phone: string | null;
           department_id: string | null;
           status: StudentStatus;
           verification_status: VerificationStatus;
@@ -246,6 +263,8 @@ export type Database = {
           address: string | null;
           emergency_contact: string | null;
           metadata: Record<string, Json>;
+          custom_fields: Record<string, Json>;
+          search_text: string;
           created_at: string;
           updated_at: string;
         };
@@ -253,11 +272,23 @@ export type Database = {
           id?: string;
           profile_id?: string | null;
           registration_number: string;
+          student_id?: string | null;
           index_number?: string | null;
+          name_with_initials?: string | null;
           full_name: string;
-          email: string;
+          good_name?: string | null;
+          email?: string | null;
+          nic_normalized?: string | null;
+          date_of_birth?: string | null;
+          gender?: string | null;
+          district?: string | null;
+          school?: string | null;
+          z_score?: number | null;
           phone?: string | null;
+          whatsapp?: string | null;
           personal_email?: string | null;
+          guardian_name?: string | null;
+          guardian_phone?: string | null;
           department_id?: string | null;
           status?: StudentStatus;
           verification_status?: VerificationStatus;
@@ -268,6 +299,8 @@ export type Database = {
           address?: string | null;
           emergency_contact?: string | null;
           metadata?: Record<string, Json>;
+          custom_fields?: Record<string, Json>;
+          search_text?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -275,11 +308,23 @@ export type Database = {
           id?: string;
           profile_id?: string | null;
           registration_number?: string;
+          student_id?: string | null;
           index_number?: string | null;
+          name_with_initials?: string | null;
           full_name?: string;
-          email?: string;
+          good_name?: string | null;
+          email?: string | null;
+          nic_normalized?: string | null;
+          date_of_birth?: string | null;
+          gender?: string | null;
+          district?: string | null;
+          school?: string | null;
+          z_score?: number | null;
           phone?: string | null;
+          whatsapp?: string | null;
           personal_email?: string | null;
+          guardian_name?: string | null;
+          guardian_phone?: string | null;
           department_id?: string | null;
           status?: StudentStatus;
           verification_status?: VerificationStatus;
@@ -290,6 +335,8 @@ export type Database = {
           address?: string | null;
           emergency_contact?: string | null;
           metadata?: Record<string, Json>;
+          custom_fields?: Record<string, Json>;
+          search_text?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -317,15 +364,139 @@ export type Database = {
           },
         ];
       };
+      student_sessions: {
+        Row: {
+          id: string;
+          student_id: string;
+          token_hash: string;
+          expires_at: string;
+          revoked_at: string | null;
+          ip_hash: string | null;
+          user_agent: string | null;
+          created_at: string;
+          last_seen_at: string;
+        };
+        Insert: {
+          id?: string;
+          student_id: string;
+          token_hash: string;
+          expires_at: string;
+          revoked_at?: string | null;
+          ip_hash?: string | null;
+          user_agent?: string | null;
+          created_at?: string;
+          last_seen_at?: string;
+        };
+        Update: {
+          id?: string;
+          student_id?: string;
+          token_hash?: string;
+          expires_at?: string;
+          revoked_at?: string | null;
+          ip_hash?: string | null;
+          user_agent?: string | null;
+          created_at?: string;
+          last_seen_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "student_sessions_student_id_fkey";
+            columns: ["student_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      student_custom_field_definitions: {
+        Row: {
+          id: string;
+          key: string;
+          label: string;
+          field_type: CustomFieldType;
+          options: string[];
+          is_searchable: boolean;
+          is_visible_to_student: boolean;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          key: string;
+          label: string;
+          field_type?: CustomFieldType;
+          options?: string[];
+          is_searchable?: boolean;
+          is_visible_to_student?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          key?: string;
+          label?: string;
+          field_type?: CustomFieldType;
+          options?: string[];
+          is_searchable?: boolean;
+          is_visible_to_student?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      student_import_mappings: {
+        Row: {
+          id: string;
+          name: string;
+          mapping_json: Record<string, string>;
+          custom_fields_json: string[];
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          name: string;
+          mapping_json?: Record<string, string>;
+          custom_fields_json?: string[];
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          name?: string;
+          mapping_json?: Record<string, string>;
+          custom_fields_json?: string[];
+          created_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "student_import_mappings_created_by_fkey";
+            columns: ["created_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       student_import_batches: {
         Row: {
           id: string;
           filename: string;
           total_rows: number;
           imported_rows: number;
+          updated_rows: number;
           duplicate_rows: number;
           error_rows: number;
           errors_json: Json;
+          status: ImportBatchStatus;
+          mapping_name: string | null;
           imported_by: string | null;
           created_at: string;
         };
@@ -334,9 +505,12 @@ export type Database = {
           filename: string;
           total_rows?: number;
           imported_rows?: number;
+          updated_rows?: number;
           duplicate_rows?: number;
           error_rows?: number;
           errors_json?: Json;
+          status?: ImportBatchStatus;
+          mapping_name?: string | null;
           imported_by?: string | null;
           created_at?: string;
         };
@@ -345,9 +519,12 @@ export type Database = {
           filename?: string;
           total_rows?: number;
           imported_rows?: number;
+          updated_rows?: number;
           duplicate_rows?: number;
           error_rows?: number;
           errors_json?: Json;
+          status?: ImportBatchStatus;
+          mapping_name?: string | null;
           imported_by?: string | null;
           created_at?: string;
         };
@@ -826,6 +1003,7 @@ export type Database = {
           priority: string;
           is_pinned: boolean;
           target_department_id: string | null;
+          visibility_status: ContentVisibilityStatus;
           published_at: string;
           expires_at: string | null;
           author_id: string | null;
@@ -840,6 +1018,7 @@ export type Database = {
           priority?: string;
           is_pinned?: boolean;
           target_department_id?: string | null;
+          visibility_status?: ContentVisibilityStatus;
           published_at?: string;
           expires_at?: string | null;
           author_id?: string | null;
@@ -854,6 +1033,7 @@ export type Database = {
           priority?: string;
           is_pinned?: boolean;
           target_department_id?: string | null;
+          visibility_status?: ContentVisibilityStatus;
           published_at?: string;
           expires_at?: string | null;
           author_id?: string | null;
@@ -886,6 +1066,7 @@ export type Database = {
           allow_response_editing: boolean;
           editable_by_roles: RoleSlug[];
           status: string;
+          target_department_id: string | null;
           closes_at: string | null;
           created_by: string | null;
           created_at: string;
@@ -899,6 +1080,7 @@ export type Database = {
           allow_response_editing?: boolean;
           editable_by_roles?: RoleSlug[];
           status?: string;
+          target_department_id?: string | null;
           closes_at?: string | null;
           created_by?: string | null;
           created_at?: string;
@@ -912,12 +1094,20 @@ export type Database = {
           allow_response_editing?: boolean;
           editable_by_roles?: RoleSlug[];
           status?: string;
+          target_department_id?: string | null;
           closes_at?: string | null;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "surveys_target_department_id_fkey";
+            columns: ["target_department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "surveys_created_by_fkey";
             columns: ["created_by"];
@@ -1066,6 +1256,8 @@ export type Database = {
           capacity: number | null;
           registration_required: boolean;
           status: string;
+          visibility_status: ContentVisibilityStatus;
+          target_department_id: string | null;
           responsible_rep_id: string | null;
           attachment_document_id: string | null;
           created_by: string | null;
@@ -1084,6 +1276,8 @@ export type Database = {
           capacity?: number | null;
           registration_required?: boolean;
           status?: string;
+          visibility_status?: ContentVisibilityStatus;
+          target_department_id?: string | null;
           responsible_rep_id?: string | null;
           attachment_document_id?: string | null;
           created_by?: string | null;
@@ -1102,6 +1296,8 @@ export type Database = {
           capacity?: number | null;
           registration_required?: boolean;
           status?: string;
+          visibility_status?: ContentVisibilityStatus;
+          target_department_id?: string | null;
           responsible_rep_id?: string | null;
           attachment_document_id?: string | null;
           created_by?: string | null;
@@ -1109,6 +1305,13 @@ export type Database = {
           updated_at?: string;
         };
         Relationships: [
+          {
+            foreignKeyName: "events_target_department_id_fkey";
+            columns: ["target_department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
+            referencedColumns: ["id"];
+          },
           {
             foreignKeyName: "events_responsible_rep_id_fkey";
             columns: ["responsible_rep_id"];
@@ -1230,6 +1433,8 @@ export type Database = {
           priority: string;
           max_score: number | null;
           allow_submissions: boolean;
+          visibility_status: ContentVisibilityStatus;
+          target_department_id: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -1243,6 +1448,8 @@ export type Database = {
           priority?: string;
           max_score?: number | null;
           allow_submissions?: boolean;
+          visibility_status?: ContentVisibilityStatus;
+          target_department_id?: string | null;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -1256,6 +1463,8 @@ export type Database = {
           priority?: string;
           max_score?: number | null;
           allow_submissions?: boolean;
+          visibility_status?: ContentVisibilityStatus;
+          target_department_id?: string | null;
           created_by?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -1266,6 +1475,13 @@ export type Database = {
             columns: ["module_id"];
             isOneToOne: false;
             referencedRelation: "modules";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "tasks_target_department_id_fkey";
+            columns: ["target_department_id"];
+            isOneToOne: false;
+            referencedRelation: "departments";
             referencedColumns: ["id"];
           },
           {
@@ -1551,11 +1767,16 @@ export type Database = {
         Row: {
           id: string;
           actor_id: string | null;
+          actor_type: AuditActorType;
+          student_actor_id: string | null;
           action: string;
+          category: string;
+          status: AuditStatus;
           entity_type: string;
           entity_id: string | null;
           old_values: Json | null;
           new_values: Json | null;
+          metadata: Record<string, Json>;
           ip_address: string | null;
           user_agent: string | null;
           created_at: string;
@@ -1563,11 +1784,16 @@ export type Database = {
         Insert: {
           id?: string;
           actor_id?: string | null;
+          actor_type?: AuditActorType;
+          student_actor_id?: string | null;
           action: string;
+          category?: string;
+          status?: AuditStatus;
           entity_type: string;
           entity_id?: string | null;
           old_values?: Json | null;
           new_values?: Json | null;
+          metadata?: Record<string, Json>;
           ip_address?: string | null;
           user_agent?: string | null;
           created_at?: string;
@@ -1575,11 +1801,16 @@ export type Database = {
         Update: {
           id?: string;
           actor_id?: string | null;
+          actor_type?: AuditActorType;
+          student_actor_id?: string | null;
           action?: string;
+          category?: string;
+          status?: AuditStatus;
           entity_type?: string;
           entity_id?: string | null;
           old_values?: Json | null;
           new_values?: Json | null;
+          metadata?: Record<string, Json>;
           ip_address?: string | null;
           user_agent?: string | null;
           created_at?: string;
@@ -1590,6 +1821,13 @@ export type Database = {
             columns: ["actor_id"];
             isOneToOne: false;
             referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "audit_logs_student_actor_id_fkey";
+            columns: ["student_actor_id"];
+            isOneToOne: false;
+            referencedRelation: "students";
             referencedColumns: ["id"];
           },
         ];

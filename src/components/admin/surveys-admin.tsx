@@ -31,6 +31,7 @@ interface SurveyRecord {
   status: string;
   is_anonymous: boolean;
   closes_at?: string | null;
+  target_department_id?: string | null;
   allow_response_editing: boolean;
   editable_by_roles: RoleSlug[];
   survey_questions?: SurveyQuestionRecord[];
@@ -117,15 +118,44 @@ export function SurveysAdminManager({
   canViewResponses = false,
   surveys,
   roles,
+  departments: initialDepartments = [],
 }: {
   userId: string;
   isBatchOwner?: boolean;
   canViewResponses?: boolean;
   surveys: SurveyRecord[];
   roles: Array<{ slug: RoleSlug; name: string }>;
+  departments?: Array<{ id: string; code: string; name: string }>;
 }) {
   const router = useRouter();
   const availableRoles = roles.length > 0 ? roles : DEFAULT_ROLES;
+  const [departments, setDepartments] = React.useState(initialDepartments);
+
+  React.useEffect(() => {
+    if (initialDepartments.length > 0) {
+      setDepartments(initialDepartments);
+      return;
+    }
+    let cancelled = false;
+    const supabase = createClient();
+    void supabase
+      .from("departments")
+      .select("id, code, name")
+      .order("code")
+      .then(({ data }) => {
+        if (!cancelled && data) {
+          setDepartments(data);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialDepartments]);
+
+  const deptById = React.useMemo(
+    () => new Map(departments.map((d) => [d.id, d])),
+    [departments]
+  );
 
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
@@ -133,16 +163,19 @@ export function SurveysAdminManager({
   const [questionType, setQuestionType] = React.useState<QuestionType>("single_choice");
   const [optionsText, setOptionsText] = React.useState("Yes, No, Neutral");
   const [status, setStatus] = React.useState<SurveyStatus>("draft");
+  const [targetDeptId, setTargetDeptId] = React.useState("");
   const [isAnonymous, setIsAnonymous] = React.useState(false);
   const [closesAt, setClosesAt] = React.useState("");
   const [allowEditing, setAllowEditing] = React.useState(false);
   const [editableRoles, setEditableRoles] = React.useState<RoleSlug[]>(["student"]);
   const [creating, setCreating] = React.useState(false);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
 
   const [editingSurvey, setEditingSurvey] = React.useState<SurveyRecord | null>(null);
   const [editTitle, setEditTitle] = React.useState("");
   const [editDescription, setEditDescription] = React.useState("");
   const [editStatus, setEditStatus] = React.useState<SurveyStatus>("draft");
+  const [editTargetDeptId, setEditTargetDeptId] = React.useState("");
   const [editIsAnonymous, setEditIsAnonymous] = React.useState(false);
   const [editClosesAt, setEditClosesAt] = React.useState("");
   const [editAllowEditing, setEditAllowEditing] = React.useState(false);
@@ -155,6 +188,7 @@ export function SurveysAdminManager({
     setEditTitle(survey.title);
     setEditDescription(survey.description ?? "");
     setEditStatus((survey.status as SurveyStatus) || "draft");
+    setEditTargetDeptId(survey.target_department_id ?? "");
     setEditIsAnonymous(Boolean(survey.is_anonymous));
     setEditClosesAt(toDatetimeLocalValue(survey.closes_at));
     setEditAllowEditing(Boolean(survey.allow_response_editing) && !survey.is_anonymous);
@@ -214,6 +248,7 @@ export function SurveysAdminManager({
           title: trimmedTitle,
           description: description.trim(),
           status,
+          target_department_id: targetDeptId || null,
           is_anonymous: isAnonymous,
           closes_at: closesCheck.iso,
           allow_response_editing: effectiveAllowEditing,
@@ -246,6 +281,7 @@ export function SurveysAdminManager({
       setQuestionType("single_choice");
       setOptionsText("Yes, No, Neutral");
       setStatus("draft");
+      setTargetDeptId("");
       setIsAnonymous(false);
       setClosesAt("");
       setAllowEditing(false);
@@ -315,6 +351,7 @@ export function SurveysAdminManager({
           title: trimmedTitle,
           description: editDescription.trim(),
           status: editStatus,
+          target_department_id: editTargetDeptId || null,
           is_anonymous: editIsAnonymous,
           closes_at: closesCheck.iso,
           allow_response_editing: effectiveAllowEditing,
@@ -376,6 +413,28 @@ export function SurveysAdminManager({
       toast.error("Network error while updating survey");
     } finally {
       setSavingEdit(false);
+    }
+  };
+
+  const handleQuickPatch = async (
+    id: string,
+    patch: { status?: SurveyStatus; target_department_id?: string | null }
+  ) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.from("surveys").update(patch).eq("id", id);
+      if (error) {
+        toast.error(error.message);
+        return;
+      }
+      toast.success("Survey settings updated");
+      router.refresh();
+    } catch {
+      toast.error("Network error while updating survey");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -450,6 +509,25 @@ export function SurveysAdminManager({
                   <option value="draft">Draft</option>
                   <option value="active">Active</option>
                   <option value="closed">Closed</option>
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label htmlFor="new-survey-department" className="text-xs font-medium">
+                  Target Audience
+                </label>
+                <select
+                  id="new-survey-department"
+                  value={targetDeptId}
+                  onChange={(e) => setTargetDeptId(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+                >
+                  <option value="">All Departments</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 
@@ -531,44 +609,88 @@ export function SurveysAdminManager({
         </Card>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
-          {surveys.map((s) => (
-            <Card key={s.id} className="glass-surface">
-              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-base">{s.title}</CardTitle>
-                <div className="flex flex-wrap items-center gap-2">
-                  {s.is_anonymous && <Badge variant="outline">Anonymous</Badge>}
-                  <Badge variant={s.status === "active" ? "success" : "secondary"}>{s.status}</Badge>
-                  {(s.is_anonymous ? isBatchOwner : canViewResponses) && (
-                    <Button size="sm" variant="outline" asChild>
-                      <Link href={`/admin/surveys/${s.id}/responses`}>
-                        <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" /> Responses
-                      </Link>
+          {surveys.map((s) => {
+            const targetDept = s.target_department_id
+              ? deptById.get(s.target_department_id)
+              : null;
+
+            return (
+              <Card key={s.id} className="glass-surface">
+                <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
+                  <CardTitle className="text-base">{s.title}</CardTitle>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {s.is_anonymous && <Badge variant="outline">Anonymous</Badge>}
+                    <Badge variant={s.status === "active" ? "success" : "secondary"}>{s.status}</Badge>
+                    <Badge variant="outline">
+                      {targetDept ? targetDept.code : "All Departments"}
+                    </Badge>
+                    {(s.is_anonymous ? isBatchOwner : canViewResponses) && (
+                      <Button size="sm" variant="outline" asChild>
+                        <Link href={`/admin/surveys/${s.id}/responses`}>
+                          <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" /> Responses
+                        </Link>
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openEditDialog(s)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Open / Edit
                     </Button>
-                  )}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => openEditDialog(s)}
-                  >
-                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Open / Edit
-                  </Button>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-1.5 text-sm text-muted-foreground">
-                <p>{s.description || "No description"}</p>
-                <p className="text-xs font-medium text-foreground">
-                  {s.survey_responses?.length ?? 0} total responses ·{" "}
-                  {s.survey_questions?.length ?? 0} question(s) ·{" "}
-                  {s.is_anonymous
-                    ? "Anonymous (editing disabled)"
-                    : s.allow_response_editing
-                      ? "Editing enabled"
-                      : "Editing disabled"}
-                </p>
-              </CardContent>
-            </Card>
-          ))}
+                  </div>
+                </CardHeader>
+                <CardContent className="space-y-2.5 text-sm text-muted-foreground">
+                  <p>{s.description || "No description"}</p>
+                  <p className="text-xs font-medium text-foreground">
+                    {s.survey_responses?.length ?? 0} total responses ·{" "}
+                    {s.survey_questions?.length ?? 0} question(s) ·{" "}
+                    {s.is_anonymous
+                      ? "Anonymous (editing disabled)"
+                      : s.allow_response_editing
+                        ? "Editing enabled"
+                        : "Editing disabled"}
+                  </p>
+                  <div className="grid gap-2 border-t border-border/50 pt-2.5 sm:grid-cols-2">
+                    <select
+                      aria-label={`Status for ${s.title}`}
+                      value={s.status}
+                      disabled={busyId === s.id}
+                      onChange={(e) =>
+                        void handleQuickPatch(s.id, {
+                          status: e.target.value as SurveyStatus,
+                        })
+                      }
+                      className="h-8 w-full rounded-md border border-input/90 bg-background/85 px-2.5 text-xs shadow-sm aurora-ring"
+                    >
+                      <option value="draft">Draft</option>
+                      <option value="active">Active</option>
+                      <option value="closed">Closed</option>
+                    </select>
+                    <select
+                      aria-label={`Target department for ${s.title}`}
+                      value={s.target_department_id ?? ""}
+                      disabled={busyId === s.id}
+                      onChange={(e) =>
+                        void handleQuickPatch(s.id, {
+                          target_department_id: e.target.value || null,
+                        })
+                      }
+                      className="h-8 w-full rounded-md border border-input/90 bg-background/85 px-2.5 text-xs shadow-sm aurora-ring"
+                    >
+                      <option value="">All Departments</option>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
 
@@ -615,6 +737,25 @@ export function SurveysAdminManager({
                   <option value="draft">Draft</option>
                   <option value="active">Active</option>
                   <option value="closed">Closed</option>
+                </select>
+              </div>
+
+              <div className="space-y-1 sm:col-span-2">
+                <label htmlFor="edit-survey-department" className="text-xs font-medium">
+                  Target Audience
+                </label>
+                <select
+                  id="edit-survey-department"
+                  value={editTargetDeptId}
+                  onChange={(e) => setEditTargetDeptId(e.target.value)}
+                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                >
+                  <option value="">All Departments</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
                 </select>
               </div>
 

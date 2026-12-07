@@ -91,12 +91,14 @@ function isAnswerProvided(questionType: string | undefined, value: AnswerValue |
 
 export function PortalSurveysClient({
   userId,
+  authSource = "supabase",
   userRoles,
   surveys,
   existingResponses,
   submittedSurveyIds = [],
 }: {
   userId: string;
+  authSource?: "supabase" | "student_session";
   userRoles: RoleSlug[];
   surveys: SurveyItem[];
   existingResponses: ExistingResponse[];
@@ -146,6 +148,7 @@ export function PortalSurveysClient({
   }, [initialAnswers]);
 
   React.useEffect(() => {
+    if (authSource === "student_session") return;
     let active = true;
     const supabase = createClient() as unknown as SubmissionsRpcClient;
     supabase
@@ -164,7 +167,7 @@ export function PortalSurveysClient({
     return () => {
       active = false;
     };
-  }, [userId, initialSubmittedSurveys]);
+  }, [authSource, userId, initialSubmittedSurveys]);
 
   const toggleMultiChoice = (questionId: string, option: string) => {
     setAnswers((prev) => {
@@ -208,6 +211,32 @@ export function PortalSurveysClient({
     const isUpdate = submittedSurveys.has(survey.id);
     setBusySurveyId(survey.id);
     try {
+      if (authSource === "student_session") {
+        const res = await fetch("/api/portal/actions", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "submit_survey",
+            surveyId: survey.id,
+            answers: payload,
+          }),
+        });
+        const resBody = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (!res.ok) {
+          toast.error(resBody?.error ?? "Unable to save your survey response.");
+          router.refresh();
+          return;
+        }
+        setSubmittedSurveys((prev) => {
+          const next = new Set(prev);
+          next.add(survey.id);
+          return next;
+        });
+        toast.success(isUpdate ? "Response updated" : "Response recorded");
+        router.refresh();
+        return;
+      }
+
       const supabase = createClient() as unknown as SubmissionsRpcClient;
       const { error } = await supabase.rpc("submit_survey_responses", {
         p_survey_id: survey.id,

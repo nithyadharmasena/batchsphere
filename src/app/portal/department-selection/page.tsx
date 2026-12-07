@@ -1,10 +1,36 @@
-import { requireAuth } from "@/lib/auth/permissions";
-import { createClient } from "@/lib/supabase/server";
+import {
+  createPortalDataClient,
+  getPortalModuleState,
+  hasPortalAdminBypass,
+  requirePortalActor,
+} from "@/lib/auth/portal-auth";
+import { getPortalPolicy } from "@/lib/settings";
 import { PortalDeptSelectionClient } from "@/components/portal/dept-selection-client";
+import {
+  PortalAdminPreviewBanner,
+  PortalModuleGuardView,
+  PortalReadOnlyBanner,
+} from "@/components/portal/portal-empty-state";
 
 export default async function PortalDepartmentSelectionPage() {
-  const ctx = await requireAuth();
-  const supabase = await createClient();
+  const ctx = await requirePortalActor();
+  const [supabase, portalPolicy] = await Promise.all([
+    createPortalDataClient(ctx),
+    getPortalPolicy(),
+  ]);
+
+  const moduleState = getPortalModuleState(portalPolicy, "department_selection");
+  const adminBypass = hasPortalAdminBypass(ctx);
+
+  if (!adminBypass && (moduleState.isHidden || moduleState.isMaintenance)) {
+    return (
+      <PortalModuleGuardView
+        moduleTitle="Department Selection"
+        mode={moduleState.isMaintenance ? "maintenance" : "hidden"}
+        message={moduleState.maintenanceMessage}
+      />
+    );
+  }
 
   const [
     { data: cycles, error: cyclesError },
@@ -47,13 +73,17 @@ export default async function PortalDepartmentSelectionPage() {
     null;
 
   return (
-    <div className="space-y-6">
+    <div className="aurora-page-enter space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Department Selection</h1>
         <p className="text-sm text-muted-foreground">
           Submit your ranked department preferences before the cycle deadline.
         </p>
       </div>
+      {adminBypass && (moduleState.isHidden || moduleState.isMaintenance) && (
+        <PortalAdminPreviewBanner status={moduleState.visibility} />
+      )}
+      {moduleState.isReadOnly && <PortalReadOnlyBanner section="Department Selection" />}
       {loadError && (
         <div
           role="alert"
@@ -63,7 +93,8 @@ export default async function PortalDepartmentSelectionPage() {
         </div>
       )}
       <PortalDeptSelectionClient
-        studentId={ctx.studentId}
+        studentId={moduleState.isReadOnly && !adminBypass ? null : ctx.studentId}
+        authSource={ctx.authSource}
         cycles={cycles ?? []}
         departments={departments ?? []}
         savedPreferences={savedPreferences ?? []}

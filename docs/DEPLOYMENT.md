@@ -1,6 +1,6 @@
 # BatchSphere Deployment & Operations Guide
 
-This guide covers environment configuration, Supabase database setup, Vercel deployment, security controls, and known dependency audit notes for BatchSphere.
+This guide covers environment configuration, Supabase database setup, Vercel deployment, security controls, manual QA verification, and known dependency audit notes for BatchSphere.
 
 ---
 
@@ -15,7 +15,7 @@ Copy [.env.example](../.env.example) to `.env.local` for local development and c
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public / Server | Yes* | Supabase client publishable key (`sb_publishable_...`). |
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public / Server | Legacy fallback* | Legacy anon JWT fallback if `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` is unset (`src/lib/supabase/config.ts`). |
 | `SUPABASE_SERVICE_ROLE_KEY` | **Server-only** | Yes | Supabase `service_role` / `sb_secret_...` key. Never prefix with `NEXT_PUBLIC_`. Validated against project ref & role in `src/lib/supabase/admin.ts`. |
-| `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL` | **Server-only** | Yes (for bootstrap) | Exact verified Google email allowed to claim the one-time initial `batch_owner` role (`src/lib/auth/bootstrap.ts`). |
+| `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL` | **Server-only** | Yes (for bootstrap) | Exact verified Google email allowed to claim the one-time initial `batch_owner` (**Super Admin**) role (`src/lib/auth/bootstrap.ts`). |
 
 \* Either `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` must be configured.
 
@@ -24,7 +24,7 @@ Copy [.env.example](../.env.example) to `.env.local` for local development and c
 ## 2. Supabase Setup & Database Migrations
 
 ### Running Migrations
-Apply all **23 SQL migration files** under `supabase/migrations/` in exact numeric order (`001` through `025`; numbers `012` and `014` are intentionally unused):
+Apply all **24 SQL migration files** under `supabase/migrations/` in exact numeric order (`001` through `026`; numbers `012` and `014` are intentionally unused):
 
 1. `001_initial_schema.sql` — Core tables, enums, and `updated_at` trigger function
 2. `002_rls_policies.sql` — Row Level Security policies and RBAC helpers
@@ -41,6 +41,7 @@ Apply all **23 SQL migration files** under `supabase/migrations/` in exact numer
 13. `023_survey_anonymity_and_analytics_rpcs.sql` — Survey anonymity enforcement and `get_admin_analytics_summary()` RPC
 14. `024_portal_policy_announcements_rls.sql` — Maintenance mode & announcement visibility policies
 15. `025_security_indexes_hardening.sql` — `SET search_path = ''` on core RLS helpers, tighter `profiles`/`storage.objects` policies, and hot-path indexes
+16. `026_student_auth_and_flexible_fields.sql` — Extended student identity/custom fields, nullable email, `search_text` trigram index & trigger, `student_sessions` (`service_role`-only), `student_custom_field_definitions`, `student_import_mappings`, `Super Admin` display name update, extended `audit_logs`, and portal `visibility_status` / `target_department_id` RLS
 
 ### Auth Providers & Redirect URLs
 In **Supabase Dashboard → Authentication**:
@@ -48,31 +49,58 @@ In **Supabase Dashboard → Authentication**:
 - **Redirect URLs**: Allowlist:
   - `https://your-domain.vercel.app/auth/callback`
   - `http://localhost:3000/auth/callback`
-- **Providers → Google**: Enable Google OAuth and configure your Google Cloud OAuth Client ID and Secret.
+- **Providers → Google**: Enable Google OAuth and configure your Google Cloud OAuth Client ID and Secret (used exclusively by `/admin/login` for authorized administrators and representatives; students sign in at `/` with Student ID / Registration Number, NIC, and Date of Birth).
 
 ---
 
-## 3. Vercel Deployment Checklist
+## 3. Production Deployment Checklist
 
-1. **Import Repository**: Connect the GitHub repository in Vercel (**Framework Preset**: Next.js).
-2. **Build Settings**:
-   - Install command: `npm ci` (default)
-   - Build command: `npm run build` (default)
-   - Node.js version: `20.x` or `22.x` LTS
-3. **Environment Variables**: Add all required variables from Section 1 in Vercel Project Settings (mark `SUPABASE_SERVICE_ROLE_KEY` and `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL` as sensitive, Production/Preview as appropriate).
+1. **Apply Database Migrations**: Confirm all **24 migrations** (`001`–`026`, skipping `012` & `014`) have succeeded on your target Supabase project.
+2. **Import Repository in Vercel**: Connect the GitHub repository (**Framework Preset**: Next.js, Node.js `20.x` or `22.x` LTS).
+3. **Configure Environment Variables**: Set all variables from Section 1 in Vercel Project Settings (`SUPABASE_SERVICE_ROLE_KEY` and `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL` marked server-only/sensitive).
 4. **Verify Health Endpoint**:
-   - After deploy, request `GET https://your-domain.vercel.app/api/health`.
+   - Request `GET https://your-domain.vercel.app/api/health`.
    - Expected `200 OK`: `{ "ok": true, "service": "batchsphere", "timestamp": "..." }`.
-   - On DB connectivity failure, it returns `503` without exposing raw database errors.
+   - On DB connectivity failure, returns `503` without exposing raw database errors.
 5. **One-Time Initial Super Admin Bootstrap**:
-   - Sign in once via Google OAuth using the exact email configured in `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL`.
-   - `/auth/callback` (or `POST /api/auth/bootstrap-admin`) promotes the user to `batch_owner`, locks `system_bootstrap_state`, and writes an audit log entry.
+   - Visit `https://your-domain.vercel.app/admin/login` and sign in once via Google OAuth using the exact email configured in `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL`.
+   - `/auth/callback` promotes the user to `batch_owner` (**Super Admin**), locks `system_bootstrap_state`, and logs `ADMIN_LOGIN` / `BOOTSTRAP_SUPER_ADMIN`.
    - Subsequent bootstrap attempts fail closed with `409 Conflict`.
+6. **Import Student Roster**:
+   - In `/admin/students`, open the **Import Wizard** to auto-map headers, preview dry-run changes, and import active student records (including `registration_number` / `student_id`, `nic_normalized`, and `date_of_birth`) so students can sign in at `/`.
 
 ---
 
-## 4. Security Headers & Runtime Controls
+## 4. Manual QA Testing Checklist
 
+1. **Student 3-Field Login (`/`)**:
+   - Verify `/` renders strictly 3 inputs (`Student ID / Registration Number`, `NIC Number`, `Date of Birth`) with no password, OTP, or Google button.
+   - Confirm active verified student signs in with normalized inputs (case-insensitive ID, hyphenated NIC, `YYYY-MM-DD` DOB), lands on `/portal`, and sets an `HttpOnly` `bs_student_session` cookie.
+   - Confirm invalid NIC/DOB, unknown ID, and `suspended`/`graduated`/`withdrawn`/`pending_verification`/`rejected` accounts all show the same generic error without leaking account existence.
+   - Confirm `/admin` redirects student-session users to `/admin/login`.
+   - Confirm Sign Out revokes the session and returns to `/`.
+2. **Admin Google OAuth & Super Admin RBAC (`/admin/login`, `/admin/representatives`)**:
+   - Attempt Google login with an unauthorized/student-only Google account via `/admin/login`: verify it is signed out, redirected to `/admin/login?error=unauthorized_admin`, and recorded as `ADMIN_LOGIN_DENIED`.
+   - Sign in as Super Admin (`batch_owner`): verify `Super Admin` label in sidebar/profile dropdown, create a custom role, assign/revoke permissions, and confirm non-Super-Admin reps cannot escalate roles or edit `is_system` roles.
+3. **Flexible CSV/XLSX Import & Custom Fields (`/admin/students`)**:
+   - Upload a spreadsheet with varied headers (`Reg No`, `NIC`, `DOB`, custom columns, and an ignored column).
+   - Run **Dry-Run Preview** and verify new vs. existing vs. duplicate vs. error counts without database mutation.
+   - Test import with `confirmOverwrite` unchecked (skips existing) and checked (updates existing without deleting missing students).
+4. **Search & Privacy Separation**:
+   - In `/admin/students`, search by name, registration number, district, custom field value, and NIC.
+   - In `/portal/directory`, confirm NIC, Date of Birth, guardian info, and hidden custom fields (`is_visible_to_student = false`) are never exposed, and privacy toggles (`hidden`, `verified_only`, `show_email_in_directory`, `show_phone_in_directory`) apply.
+5. **Dynamic Portal Content, Department Targeting & Theme Toggle**:
+   - Set a portal module to `read_only`, `maintenance`, or `hidden` in `/admin/settings` and verify `/portal/*` and `/api/portal/actions` enforce it.
+   - Publish department-targeted events/tasks/surveys and confirm cross-department visibility isolation and `"You're all caught up!"` empty states.
+   - Toggle light/dark theme in the header and confirm circular View Transition reveal (and reduced-motion fallback).
+6. **Audit Logs (`/admin/audit-logs`)**:
+   - Verify PII (`nic`, `dob`, tokens) is `[REDACTED]` in stored payloads and non-Super-Admin reps do not see `security` / `rbac` / `auth_admin` events.
+
+---
+
+## 5. Security Headers, Runtime Controls & Architecture Docs
+
+- See [docs/SECURITY.md](SECURITY.md) for the complete 3-field student authentication threat model, defense-in-depth mitigations, and why BatchSphere uses server-side RLS, signed URLs, and minimized responses instead of unreliable client-side DevTools blocking.
 - **HTTP Security Headers (`next.config.ts`)**:
   - `poweredByHeader: false`
   - `X-Frame-Options: DENY`
@@ -84,13 +112,14 @@ In **Supabase Dashboard → Authentication**:
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (production only)
 - **Middleware (`src/middleware.ts`)**:
   - Unauthenticated non-public `/api/*` requests receive `401` JSON instead of HTML login redirects.
+  - Unauthenticated `/portal` redirects to `/?redirectTo=%2Fportal`; unauthenticated `/admin` redirects to `/admin/login?redirectTo=%2Fadmin`.
   - Mutating `/api/*` requests (`POST`, `PUT`, `PATCH`, `DELETE`) enforce same-origin / `Sec-Fetch-Site` checks (`403` JSON on cross-site attempts).
 - **Rate Limiting (`src/lib/security/rate-limit.ts`)**:
   - Uses a bounded in-memory sliding-window limiter per serverless instance. In high-concurrency multi-region or multi-instance deployments on Vercel, consider backing rate limiting with an external store (e.g., Upstash Redis) if strict global limits are required across warm lambdas.
 
 ---
 
-## 5. Dependency & Security Audit Notes
+## 6. Dependency & Security Audit Notes
 
 The findings below reflect `npm.cmd audit --json` against the current `package-lock.json` (kept untouched so `npm ci` stays reproducible until a coordinated dependency maintenance PR):
 
@@ -99,7 +128,7 @@ The findings below reflect `npm.cmd audit --json` against the current `package-l
    - Includes advisories patched in later `15.5.x` releases (including `GHSA-f82v-jwr5-mffw`, `GHSA-p293-qw3h-jr36`, `GHSA-2464-fhr4-w9xw`, plus transitive `postcss` and `sharp` high advisories).
    - **Recommended action**: Upgrade `next` and `eslint-config-next` together to the latest `15.5.x` patch release (avoiding an unvalidated `16.x` major jump) in a dedicated PR with lockfile regeneration and full regression testing.
 2. **`xlsx` (`0.18.5`)** — *High* (`GHSA-4r6h-8v6p-xvw6` Prototype Pollution `<0.19.3`, `GHSA-5pgg-2g8v-p4x9` ReDoS `<0.20.2`; no patched version on npm registry):
-   - **Current mitigation**: Dynamically imported (`import("xlsx")`) only inside the admin-only student import flow (`src/components/admin/students-manager.tsx`) with client-side file size/type guards and server-side Zod + CSV validation (`src/app/api/students/import/route.ts`).
+   - **Current mitigation**: Dynamically imported (`import("xlsx")`) only inside the admin-only student import flow (`src/components/admin/csv-import-wizard.tsx` / `src/components/admin/students-manager.tsx`) with client-side file size/type guards and server-side Zod + CSV validation (`src/app/api/students/import/route.ts`).
    - **Recommended action**: If untrusted spreadsheet uploads expand, consider replacing `xlsx` with an actively maintained parser (e.g., `exceljs` or CSV-only server parsing).
 3. **`zod` (`3.25.76`)** — *High* (`GHSA-mrhx-c7xc-m3w5` `<4.6.6`; fix requires semver-major `4.x`):
    - **Current mitigation**: Payload sizes and array/string `.max()` bounds are explicitly enforced across API routes and `src/lib/validations/schemas.ts`.

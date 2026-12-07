@@ -12,22 +12,39 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 interface PortalMaintenanceViewProps {
   appName: string;
   message: string;
+  authSource?: "supabase" | "student_session";
 }
 
-export function PortalMaintenanceView({ appName, message }: PortalMaintenanceViewProps) {
+export function PortalMaintenanceView({
+  appName,
+  message,
+  authSource = "supabase",
+}: PortalMaintenanceViewProps) {
   const router = useRouter();
   const [signingOut, setSigningOut] = React.useState(false);
 
   const handleSignOut = async () => {
     setSigningOut(true);
     try {
+      if (authSource === "student_session") {
+        const res = await fetch("/api/student-auth/logout", { method: "POST" });
+        if (!res.ok) {
+          toast.error("Unable to sign out right now. Please try again.");
+          return;
+        }
+        router.push("/");
+        router.refresh();
+        return;
+      }
+
+      await fetch("/api/auth/logout", { method: "POST" }).catch(() => null);
       const supabase = createClient();
       const { error } = await supabase.auth.signOut();
       if (error) {
         toast.error("Unable to sign out right now. Please try again.");
         return;
       }
-      router.push("/login");
+      router.push("/");
       router.refresh();
     } catch {
       toast.error("Unable to sign out right now. Please try again.");

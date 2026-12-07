@@ -9,10 +9,33 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/utils";
+import type { ContentVisibilityStatus } from "@/types/database";
+
+const VISIBILITY_OPTIONS: Array<{ value: ContentVisibilityStatus; label: string }> = [
+  { value: "published", label: "Published" },
+  { value: "draft", label: "Draft" },
+  { value: "hidden", label: "Hidden" },
+  { value: "archived", label: "Archived" },
+];
+
+function visibilityBadgeVariant(status: ContentVisibilityStatus) {
+  switch (status) {
+    case "published":
+      return "success" as const;
+    case "hidden":
+      return "warning" as const;
+    case "archived":
+      return "outline" as const;
+    case "draft":
+    default:
+      return "secondary" as const;
+  }
+}
 
 export function TasksAdminManager({
   tasks,
   modules,
+  departments = [],
 }: {
   userId: string;
   tasks: Array<{
@@ -20,10 +43,13 @@ export function TasksAdminManager({
     title: string;
     due_date: string | null;
     priority: string;
+    visibility_status?: ContentVisibilityStatus;
+    target_department_id?: string | null;
     module?: { code: string; title: string } | null;
     task_submissions?: Array<{ id: string }>;
   }>;
   modules: Array<{ id: string; code: string; title: string }>;
+  departments?: Array<{ id: string; code: string; name: string }>;
 }) {
   const router = useRouter();
   const [title, setTitle] = React.useState("");
@@ -31,7 +57,16 @@ export function TasksAdminManager({
   const [moduleId, setModuleId] = React.useState("");
   const [dueDate, setDueDate] = React.useState("");
   const [priority, setPriority] = React.useState("medium");
+  const [visibilityStatus, setVisibilityStatus] =
+    React.useState<ContentVisibilityStatus>("published");
+  const [targetDeptId, setTargetDeptId] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  const deptById = React.useMemo(
+    () => new Map(departments.map((d) => [d.id, d])),
+    [departments]
+  );
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,6 +82,8 @@ export function TasksAdminManager({
           module_id: moduleId || null,
           due_date: dueDate ? new Date(dueDate).toISOString() : null,
           priority,
+          visibility_status: visibilityStatus,
+          target_department_id: targetDeptId || null,
         }),
       });
       if (!res.ok) {
@@ -54,17 +91,48 @@ export function TasksAdminManager({
         toast.error(body.error ?? "Failed to create task");
         return;
       }
-      toast.success("Task created");
+      toast.success(visibilityStatus === "published" ? "Task created" : "Task saved");
       setTitle("");
       setDescription("");
       setModuleId("");
       setDueDate("");
       setPriority("medium");
+      setVisibilityStatus("published");
+      setTargetDeptId("");
       router.refresh();
     } catch {
       toast.error("Network error while creating task");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handlePatch = async (
+    id: string,
+    patch: {
+      visibility_status?: ContentVisibilityStatus;
+      target_department_id?: string | null;
+    }
+  ) => {
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const res = await fetch("/api/admin/tasks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ...patch }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to update task");
+        return;
+      }
+      toast.success("Task visibility updated");
+      router.refresh();
+    } catch {
+      toast.error("Network error while updating task");
+    } finally {
+      setBusyId(null);
     }
   };
 
@@ -117,6 +185,62 @@ export function TasksAdminManager({
                 onChange={(e) => setDueDate(e.target.value)}
               />
             </div>
+
+            <div className="space-y-1">
+              <label htmlFor="admin-task-visibility" className="block text-xs font-medium text-muted-foreground">
+                Visibility
+              </label>
+              <select
+                id="admin-task-visibility"
+                value={visibilityStatus}
+                onChange={(e) =>
+                  setVisibilityStatus(e.target.value as ContentVisibilityStatus)
+                }
+                className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+              >
+                {VISIBILITY_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="admin-task-department" className="block text-xs font-medium text-muted-foreground">
+                Target Audience
+              </label>
+              <select
+                id="admin-task-department"
+                value={targetDeptId}
+                onChange={(e) => setTargetDeptId(e.target.value)}
+                className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+              >
+                <option value="">All Departments</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label htmlFor="admin-task-priority" className="block text-xs font-medium text-muted-foreground">
+                Priority
+              </label>
+              <select
+                id="admin-task-priority"
+                value={priority}
+                onChange={(e) => setPriority(e.target.value)}
+                className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+              >
+                <option value="low">Low Priority</option>
+                <option value="medium">Medium Priority</option>
+                <option value="high">High Priority</option>
+              </select>
+            </div>
+
             <div className="space-y-1 sm:col-span-2">
               <label htmlFor="admin-task-instructions" className="block text-xs font-medium text-muted-foreground">
                 Instructions
@@ -128,23 +252,8 @@ export function TasksAdminManager({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </div>
-            <div className="flex flex-col justify-between gap-2">
-              <div className="space-y-1">
-                <label htmlFor="admin-task-priority" className="block text-xs font-medium text-muted-foreground">
-                  Priority
-                </label>
-                <select
-                  id="admin-task-priority"
-                  value={priority}
-                  onChange={(e) => setPriority(e.target.value)}
-                  className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
-                >
-                  <option value="low">Low Priority</option>
-                  <option value="medium">Medium Priority</option>
-                  <option value="high">High Priority</option>
-                </select>
-              </div>
-              <Button type="submit" disabled={submitting}>
+            <div className="flex items-end">
+              <Button type="submit" className="w-full" disabled={submitting}>
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />{" "}
                 {submitting ? "Creating..." : "Create Task"}
               </Button>
@@ -165,23 +274,83 @@ export function TasksAdminManager({
         </Card>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
-          {tasks.map((t) => (
-            <Card key={t.id} className="glass-surface">
-              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
-                <CardTitle className="text-base">{t.title}</CardTitle>
-                <Badge variant={t.priority === "high" ? "destructive" : "secondary"} className="capitalize">
-                  {t.priority}
-                </Badge>
-              </CardHeader>
-              <CardContent className="space-y-1 text-xs text-muted-foreground">
-                <p>{t.module ? `${t.module.code} — ${t.module.title}` : "General Batch Task"}</p>
-                <p>Due: {formatDateTime(t.due_date)}</p>
-                <p className="font-medium text-foreground">
-                  {t.task_submissions?.length ?? 0} submissions
-                </p>
-              </CardContent>
-            </Card>
-          ))}
+          {tasks.map((t) => {
+            const currentVisibility: ContentVisibilityStatus =
+              t.visibility_status ?? "published";
+            const targetDept = t.target_department_id
+              ? deptById.get(t.target_department_id)
+              : null;
+
+            return (
+              <Card key={t.id} className="glass-surface">
+                <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 pb-2">
+                  <div className="space-y-1">
+                    <CardTitle className="text-base">{t.title}</CardTitle>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant={visibilityBadgeVariant(currentVisibility)}
+                        className="capitalize"
+                      >
+                        {currentVisibility}
+                      </Badge>
+                      <Badge variant="outline">
+                        {targetDept ? targetDept.code : "All Departments"}
+                      </Badge>
+                    </div>
+                  </div>
+                  <Badge variant={t.priority === "high" ? "destructive" : "secondary"} className="capitalize">
+                    {t.priority}
+                  </Badge>
+                </CardHeader>
+                <CardContent className="space-y-2 text-xs text-muted-foreground">
+                  <p>{t.module ? `${t.module.code} — ${t.module.title}` : "General Batch Task"}</p>
+                  <p>Due: {formatDateTime(t.due_date)}</p>
+                  <p className="font-medium text-foreground">
+                    {t.task_submissions?.length ?? 0} submissions
+                  </p>
+
+                  <div className="grid gap-2 border-t border-border/50 pt-2.5 sm:grid-cols-2">
+                    <select
+                      aria-label={`Visibility for ${t.title}`}
+                      value={currentVisibility}
+                      disabled={busyId === t.id}
+                      onChange={(e) =>
+                        void handlePatch(t.id, {
+                          visibility_status: e.target.value as ContentVisibilityStatus,
+                        })
+                      }
+                      className="h-8 w-full rounded-md border border-input/90 bg-background/85 px-2.5 text-xs shadow-sm aurora-ring"
+                    >
+                      {VISIBILITY_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      aria-label={`Target department for ${t.title}`}
+                      value={t.target_department_id ?? ""}
+                      disabled={busyId === t.id}
+                      onChange={(e) =>
+                        void handlePatch(t.id, {
+                          target_department_id: e.target.value || null,
+                        })
+                      }
+                      className="h-8 w-full rounded-md border border-input/90 bg-background/85 px-2.5 text-xs shadow-sm aurora-ring"
+                    >
+                      <option value="">All Departments</option>
+                      {departments.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       )}
     </div>

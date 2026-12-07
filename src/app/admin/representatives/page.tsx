@@ -15,7 +15,10 @@ export default async function AdminRepresentativesPage() {
     { data: rolePermissions, error: rolePermsErr },
   ] = await Promise.all([
     supabase.from("profiles").select("id, full_name, email").order("full_name").limit(500),
-    supabase.from("roles").select("id, slug, name, description").order("hierarchy_level"),
+    supabase
+      .from("roles")
+      .select("id, slug, name, description, hierarchy_level, is_system")
+      .order("hierarchy_level"),
     supabase
       .from("user_roles")
       .select(
@@ -35,9 +38,9 @@ export default async function AdminRepresentativesPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Representative Management</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Representative &amp; RBAC Management</h1>
         <p className="text-sm text-muted-foreground">
-          Assign batch governance roles across the 8-tier RBAC permission matrix.
+          Assign batch governance roles, manage custom roles, and configure granular permissions.
         </p>
       </div>
 
