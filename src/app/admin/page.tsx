@@ -1,21 +1,34 @@
 import Link from "next/link";
-import { Users, ShieldCheck, Calendar, Inbox, BookOpen, Megaphone } from "lucide-react";
+import {
+  Users,
+  ShieldCheck,
+  Calendar,
+  Inbox,
+  BookOpen,
+  Megaphone,
+  History,
+  ArrowUpRight,
+  AlertCircle,
+  CalendarDays,
+  Sparkles,
+} from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 export default async function AdminDashboardPage() {
   const supabase = await createClient();
 
   const [
-    { count: totalStudents },
-    { count: pendingVerifications },
-    { count: upcomingEvents },
-    { count: openRequests },
-    { count: totalModules },
-    { data: recentAnnouncements },
-    { data: recentAudit },
+    { count: totalStudents, error: studentsErr },
+    { count: pendingVerifications, error: verificationErr },
+    { count: upcomingEvents, error: eventsErr },
+    { count: openRequests, error: requestsErr },
+    { count: totalModules, error: modulesErr },
+    { data: recentAnnouncements, error: announcementsErr },
+    { data: recentAudit, error: auditErr },
   ] = await Promise.all([
     supabase.from("students").select("*", { count: "exact", head: true }),
     supabase
@@ -43,40 +56,158 @@ export default async function AdminDashboardPage() {
       .limit(6),
   ]);
 
+  const loadErrors = [
+    studentsErr?.message,
+    verificationErr?.message,
+    eventsErr?.message,
+    requestsErr?.message,
+    modulesErr?.message,
+    announcementsErr?.message,
+    auditErr?.message,
+  ].filter((msg): msg is string => Boolean(msg));
+
+  const pendingCount = pendingVerifications ?? 0;
+
   const stats = [
-    { label: "Total Students", value: totalStudents ?? 0, icon: Users, href: "/admin/students" },
+    {
+      label: "Total Students",
+      value: totalStudents ?? 0,
+      icon: Users,
+      href: "/admin/students",
+      subtitle: "Batch directory",
+      iconClass: "border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet",
+      glowClass: "hover:border-aurora-violet/45",
+    },
     {
       label: "Pending Verification",
-      value: pendingVerifications ?? 0,
+      value: pendingCount,
       icon: ShieldCheck,
       href: "/admin/verification",
+      subtitle: pendingCount > 0 ? "Needs review" : "Queue clear",
+      iconClass:
+        pendingCount > 0
+          ? "border-amber-500/25 bg-amber-500/15 text-amber-600 dark:text-amber-400"
+          : "border-emerald-500/25 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+      glowClass:
+        pendingCount > 0 ? "hover:border-amber-500/45" : "hover:border-emerald-500/45",
     },
-    { label: "Upcoming Events", value: upcomingEvents ?? 0, icon: Calendar, href: "/admin/events" },
-    { label: "Open Requests", value: openRequests ?? 0, icon: Inbox, href: "/admin/requests" },
-    { label: "Academic Modules", value: totalModules ?? 0, icon: BookOpen, href: "/admin/academics" },
+    {
+      label: "Upcoming Events",
+      value: upcomingEvents ?? 0,
+      icon: Calendar,
+      href: "/admin/events",
+      subtitle: "Scheduled activities",
+      iconClass: "border-aurora-blue/25 bg-aurora-blue/15 text-aurora-blue",
+      glowClass: "hover:border-aurora-blue/45",
+    },
+    {
+      label: "Open Requests",
+      value: openRequests ?? 0,
+      icon: Inbox,
+      href: "/admin/requests",
+      subtitle: "Pending & in review",
+      iconClass: "border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan",
+      glowClass: "hover:border-aurora-cyan/45",
+    },
+    {
+      label: "Academic Modules",
+      value: totalModules ?? 0,
+      icon: BookOpen,
+      href: "/admin/academics",
+      subtitle: "Configured courses",
+      iconClass: "border-primary/25 bg-primary/15 text-primary",
+      glowClass: "hover:border-primary/45",
+    },
   ];
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Batch Admin Dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Real-time overview of your batch community, verification queue, and operations.
-        </p>
+      {/* Dashboard Hero Header */}
+      <div className="glass-surface relative overflow-hidden rounded-xl border p-5 sm:p-6">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-aurora-violet/60 to-transparent"
+        />
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="space-y-1">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-[11px] font-medium text-aurora-violet dark:text-aurora-cyan">
+              <Sparkles className="h-3 w-3" />
+              Command Center
+            </div>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+              Batch Admin Dashboard
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              Real-time overview of your batch community, verification queue, and operations.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/admin/calendar"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-aurora-violet/40 hover:bg-accent/70 aurora-ring"
+            >
+              <CalendarDays className="h-3.5 w-3.5 text-aurora-violet dark:text-aurora-cyan" />
+              Coordination Calendar
+            </Link>
+            <Link
+              href="/admin/verification"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-aurora-blue/40 hover:bg-accent/70 aurora-ring"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-aurora-blue" />
+              Verification Queue
+            </Link>
+          </div>
+        </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      {/* Partial Query Error Banner */}
+      {loadErrors.length > 0 && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <div>
+            <p className="font-medium">Some dashboard metrics could not be loaded.</p>
+            <p className="text-xs opacity-90">{loadErrors[0]}</p>
+          </div>
+        </div>
+      )}
+
+      {/* KPI Cards */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
-            <Link key={stat.label} href={stat.href}>
-              <Card className="transition-colors hover:bg-muted/30">
-                <CardHeader className="flex flex-row items-center justify-between pb-2">
-                  <CardDescription className="text-xs font-medium">{stat.label}</CardDescription>
-                  <Icon className="h-4 w-4 text-muted-foreground" />
+            <Link key={stat.label} href={stat.href} className="group block rounded-xl aurora-ring">
+              <Card
+                className={cn(
+                  "glass-surface h-full rounded-xl transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-elevated",
+                  stat.glowClass
+                )}
+              >
+                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
+                  <div className="space-y-1">
+                    <CardDescription className="text-xs font-medium text-muted-foreground">
+                      {stat.label}
+                    </CardDescription>
+                    <div className="text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                      {stat.value}
+                    </div>
+                  </div>
+                  <div
+                    className={cn(
+                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-transform duration-200 group-hover:scale-105",
+                      stat.iconClass
+                    )}
+                  >
+                    <Icon className="h-4 w-4" />
+                  </div>
                 </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-bold">{stat.value}</div>
+                <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
+                  <span>{stat.subtitle}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
                 </CardContent>
               </Card>
             </Link>
@@ -84,62 +215,121 @@ export default async function AdminDashboardPage() {
         })}
       </div>
 
+      {/* Activity Panels */}
       <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between">
-            <div>
-              <CardTitle>Recent Announcements</CardTitle>
-              <CardDescription>Latest notices published to the batch</CardDescription>
+        <Card className="glass-surface rounded-xl">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet">
+                <Megaphone className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base">Recent Announcements</CardTitle>
+                <CardDescription className="text-xs">
+                  Latest notices published to the batch
+                </CardDescription>
+              </div>
             </div>
-            <Megaphone className="h-4 w-4 text-muted-foreground" />
+            <Link
+              href="/admin/announcements"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline aurora-ring rounded"
+            >
+              View all
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="pt-4">
             {(recentAnnouncements ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">No announcements published yet.</p>
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 py-10 text-center">
+                <Megaphone className="mb-2 h-6 w-6 text-muted-foreground/60" />
+                <p className="text-sm font-medium text-foreground">No announcements yet</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Published batch notices will appear here.
+                </p>
+              </div>
             ) : (
-              recentAnnouncements?.map((a) => (
-                <div
-                  key={a.id}
-                  className="flex items-center justify-between border-b pb-2 last:border-0 last:pb-0"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{a.title}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatDateTime(a.published_at)}
-                    </p>
+              <div className="divide-y divide-border/60">
+                {recentAnnouncements?.map((a) => (
+                  <div
+                    key={a.id}
+                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="truncate text-sm font-medium text-foreground">{a.title}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDateTime(a.published_at)}
+                      </p>
+                    </div>
+                    <Badge
+                      variant={
+                        a.priority === "urgent"
+                          ? "destructive"
+                          : a.priority === "important"
+                            ? "warning"
+                            : "secondary"
+                      }
+                      className="shrink-0 capitalize"
+                    >
+                      {a.priority}
+                    </Badge>
                   </div>
-                  <Badge variant={a.priority === "urgent" ? "destructive" : "secondary"}>
-                    {a.priority}
-                  </Badge>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Audit Activity</CardTitle>
-            <CardDescription>Latest administrative actions recorded</CardDescription>
+        <Card className="glass-surface rounded-xl">
+          <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan">
+                <History className="h-4 w-4" />
+              </div>
+              <div>
+                <CardTitle className="text-base">Recent Audit Activity</CardTitle>
+                <CardDescription className="text-xs">
+                  Latest administrative actions recorded
+                </CardDescription>
+              </div>
+            </div>
+            <Link
+              href="/admin/audit-logs"
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline aurora-ring rounded"
+            >
+              Audit logs
+              <ArrowUpRight className="h-3 w-3" />
+            </Link>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="pt-4">
             {(recentAudit ?? []).length === 0 ? (
-              <p className="text-sm text-muted-foreground">No audit events recorded yet.</p>
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 py-10 text-center">
+                <History className="mb-2 h-6 w-6 text-muted-foreground/60" />
+                <p className="text-sm font-medium text-foreground">No audit activity yet</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Administrative events will be logged here automatically.
+                </p>
+              </div>
             ) : (
-              recentAudit?.map((log) => (
-                <div
-                  key={log.id}
-                  className="flex items-center justify-between border-b pb-2 last:border-0 last:pb-0"
-                >
-                  <div>
-                    <p className="font-mono text-xs font-medium">{log.action}</p>
-                    <p className="text-xs text-muted-foreground capitalize">{log.entity_type}</p>
+              <div className="divide-y divide-border/60">
+                {recentAudit?.map((log) => (
+                  <div
+                    key={log.id}
+                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="truncate font-mono text-xs font-medium text-foreground">
+                        {log.action}
+                      </p>
+                      <p className="text-xs capitalize text-muted-foreground">
+                        {log.entity_type.replace(/_/g, " ")}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-xs text-muted-foreground">
+                      {formatDateTime(log.created_at)}
+                    </span>
                   </div>
-                  <span className="text-xs text-muted-foreground">
-                    {formatDateTime(log.created_at)}
-                  </span>
-                </div>
-              ))
+                ))}
+              </div>
             )}
           </CardContent>
         </Card>
