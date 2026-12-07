@@ -1,0 +1,117 @@
+# BatchSphere Deployment & Operations Guide
+
+This guide covers environment configuration, Supabase database setup, Vercel deployment, security controls, and known dependency audit notes for BatchSphere.
+
+---
+
+## 1. Environment Variables
+
+Copy [.env.example](../.env.example) to `.env.local` for local development and configure the same keys in Vercel Project Settings for Preview and Production.
+
+| Variable | Scope | Required | Purpose |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | Public / Server | Recommended | Canonical `https://` origin (or `http://localhost:3000` locally) used for registration email confirmation and auth callback redirects (`src/app/api/auth/register/route.ts`, `src/app/auth/callback/route.ts`). |
+| `NEXT_PUBLIC_SUPABASE_URL` | Public / Server | Yes | Supabase project URL (`https://<ref>.supabase.co`). |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public / Server | Yes* | Supabase client publishable key (`sb_publishable_...`). |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public / Server | Legacy fallback* | Legacy anon JWT fallback if `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` is unset (`src/lib/supabase/config.ts`). |
+| `SUPABASE_SERVICE_ROLE_KEY` | **Server-only** | Yes | Supabase `service_role` / `sb_secret_...` key. Never prefix with `NEXT_PUBLIC_`. Validated against project ref & role in `src/lib/supabase/admin.ts`. |
+| `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL` | **Server-only** | Yes (for bootstrap) | Exact verified Google email allowed to claim the one-time initial `batch_owner` role (`src/lib/auth/bootstrap.ts`). |
+
+\* Either `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` must be configured.
+
+---
+
+## 2. Supabase Setup & Database Migrations
+
+### Running Migrations
+Apply all **23 SQL migration files** under `supabase/migrations/` in exact numeric order (`001` through `025`; numbers `012` and `014` are intentionally unused):
+
+1. `001_initial_schema.sql` — Core tables, enums, and `updated_at` trigger function
+2. `002_rls_policies.sql` — Row Level Security policies and RBAC helpers
+3. `003_indexes_and_search.sql` — `pg_trgm` GIN indexes and `global_search()` RPC
+4. `004_storage_and_seed.sql` — Storage buckets (`documents`, `submissions`, `avatars`, etc.) and initial roles/permissions seed
+5. `005_super_admin_bootstrap.sql` & `006_bootstrap_security_hardening.sql` — Atomic one-time `batch_owner` bootstrap and immutability guards
+6. `007_authenticated_auth_select_grants.sql` – `011_students_insert_grant.sql` — Incremental auth/table grants
+7. `013_restricted_student_directory.sql` — Privacy-aware `get_student_directory()` RPC
+8. `015_survey_response_editing.sql` & `016_survey_response_access_control.sql` — Survey response editing and role-scoped access control
+9. `017_coordination_calendar_extensions.sql` — Calendar event/attachment extensions
+10. `018_harden_students_rls.sql` – `020_minimal_table_grants.sql` — Protected-column triggers, document storage RLS, and least-privilege table grants
+11. `021_atomic_allocation_rpcs.sql` — Transactional department allocation RPCs
+12. `022_harden_registration_tasks_preferences.sql` — Deferred email-confirmation linking, task grading immutability, and preference deadline RLS
+13. `023_survey_anonymity_and_analytics_rpcs.sql` — Survey anonymity enforcement and `get_admin_analytics_summary()` RPC
+14. `024_portal_policy_announcements_rls.sql` — Maintenance mode & announcement visibility policies
+15. `025_security_indexes_hardening.sql` — `SET search_path = ''` on core RLS helpers, tighter `profiles`/`storage.objects` policies, and hot-path indexes
+
+### Auth Providers & Redirect URLs
+In **Supabase Dashboard → Authentication**:
+- **URL Configuration → Site URL**: Set to your canonical `NEXT_PUBLIC_SITE_URL` (`https://your-domain.vercel.app` in production, `http://localhost:3000` locally).
+- **Redirect URLs**: Allowlist:
+  - `https://your-domain.vercel.app/auth/callback`
+  - `http://localhost:3000/auth/callback`
+- **Providers → Google**: Enable Google OAuth and configure your Google Cloud OAuth Client ID and Secret.
+
+---
+
+## 3. Vercel Deployment Checklist
+
+1. **Import Repository**: Connect the GitHub repository in Vercel (**Framework Preset**: Next.js).
+2. **Build Settings**:
+   - Install command: `npm ci` (default)
+   - Build command: `npm run build` (default)
+   - Node.js version: `20.x` or `22.x` LTS
+3. **Environment Variables**: Add all required variables from Section 1 in Vercel Project Settings (mark `SUPABASE_SERVICE_ROLE_KEY` and `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL` as sensitive, Production/Preview as appropriate).
+4. **Verify Health Endpoint**:
+   - After deploy, request `GET https://your-domain.vercel.app/api/health`.
+   - Expected `200 OK`: `{ "ok": true, "service": "batchsphere", "timestamp": "..." }`.
+   - On DB connectivity failure, it returns `503` without exposing raw database errors.
+5. **One-Time Initial Super Admin Bootstrap**:
+   - Sign in once via Google OAuth using the exact email configured in `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL`.
+   - `/auth/callback` (or `POST /api/auth/bootstrap-admin`) promotes the user to `batch_owner`, locks `system_bootstrap_state`, and writes an audit log entry.
+   - Subsequent bootstrap attempts fail closed with `409 Conflict`.
+
+---
+
+## 4. Security Headers & Runtime Controls
+
+- **HTTP Security Headers (`next.config.ts`)**:
+  - `poweredByHeader: false`
+  - `X-Frame-Options: DENY`
+  - `X-Content-Type-Options: nosniff`
+  - `Referrer-Policy: strict-origin-when-cross-origin`
+  - `Permissions-Policy: camera=(), microphone=(), geolocation=(), browsing-topics=()`
+  - `Cross-Origin-Opener-Policy: same-origin`
+  - `Content-Security-Policy` (scoped to `'self'`, Supabase HTTPS/WSS origins, `lh3.googleusercontent.com`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`)
+  - `Strict-Transport-Security: max-age=31536000; includeSubDomains` (production only)
+- **Middleware (`src/middleware.ts`)**:
+  - Unauthenticated non-public `/api/*` requests receive `401` JSON instead of HTML login redirects.
+  - Mutating `/api/*` requests (`POST`, `PUT`, `PATCH`, `DELETE`) enforce same-origin / `Sec-Fetch-Site` checks (`403` JSON on cross-site attempts).
+- **Rate Limiting (`src/lib/security/rate-limit.ts`)**:
+  - Uses a bounded in-memory sliding-window limiter per serverless instance. In high-concurrency multi-region or multi-instance deployments on Vercel, consider backing rate limiting with an external store (e.g., Upstash Redis) if strict global limits are required across warm lambdas.
+
+---
+
+## 5. Dependency & Security Audit Notes
+
+The findings below reflect `npm.cmd audit --json` against the current `package-lock.json` (kept untouched so `npm ci` stays reproducible until a coordinated dependency maintenance PR):
+
+### Known Advisories (`npm audit`: 5 total — 1 Critical, 4 High)
+1. **`next` (`15.1.12`)** — *Critical / High / Moderate*:
+   - Includes advisories patched in later `15.5.x` releases (including `GHSA-f82v-jwr5-mffw`, `GHSA-p293-qw3h-jr36`, `GHSA-2464-fhr4-w9xw`, plus transitive `postcss` and `sharp` high advisories).
+   - **Recommended action**: Upgrade `next` and `eslint-config-next` together to the latest `15.5.x` patch release (avoiding an unvalidated `16.x` major jump) in a dedicated PR with lockfile regeneration and full regression testing.
+2. **`xlsx` (`0.18.5`)** — *High* (`GHSA-4r6h-8v6p-xvw6` Prototype Pollution `<0.19.3`, `GHSA-5pgg-2g8v-p4x9` ReDoS `<0.20.2`; no patched version on npm registry):
+   - **Current mitigation**: Dynamically imported (`import("xlsx")`) only inside the admin-only student import flow (`src/components/admin/students-manager.tsx`) with client-side file size/type guards and server-side Zod + CSV validation (`src/app/api/students/import/route.ts`).
+   - **Recommended action**: If untrusted spreadsheet uploads expand, consider replacing `xlsx` with an actively maintained parser (e.g., `exceljs` or CSV-only server parsing).
+3. **`zod` (`3.25.76`)** — *High* (`GHSA-mrhx-c7xc-m3w5` `<4.6.6`; fix requires semver-major `4.x`):
+   - **Current mitigation**: Payload sizes and array/string `.max()` bounds are explicitly enforced across API routes and `src/lib/validations/schemas.ts`.
+   - **Recommended action**: Plan a dedicated Zod v4 migration PR when ready to absorb breaking schema API changes.
+
+### Unused Dependencies in `package.json`
+Static scan across `src/` found **0 imports** for the following packages (retained in `package.json` to keep `package-lock.json` consistent offline; safe to remove in a dedicated lockfile-update PR):
+- `recharts` (`^2.15.0`)
+- `date-fns` (`^4.1.0`)
+- `react-hook-form` (`^7.54.2`)
+- `@hookform/resolvers` (`^3.9.1`)
+- `@radix-ui/react-avatar` (`^1.1.2`)
+- `@radix-ui/react-label` (`^2.1.1`)
+- `@radix-ui/react-separator` (`^1.1.1`)
+- `@radix-ui/react-switch` (`^1.1.2`)

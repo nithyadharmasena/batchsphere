@@ -22,23 +22,36 @@ export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
 
   if (!user) return null;
 
-  const [{ data: profile }, { data: userRoles }, { data: student }] =
-    await Promise.all([
-      supabase
-        .from("profiles")
-        .select("full_name, avatar_url, email")
-        .eq("id", user.id)
-        .maybeSingle(),
-      supabase
-        .from("user_roles")
-        .select("role:roles(slug, role_permissions(permission:permissions(key)))")
-        .eq("profile_id", user.id),
-      supabase
-        .from("students")
-        .select("id")
-        .eq("profile_id", user.id)
-        .maybeSingle(),
-    ]);
+  const [
+    { data: profile, error: profileError },
+    { data: userRoles, error: userRolesError },
+    { data: student, error: studentError },
+  ] = await Promise.all([
+    supabase
+      .from("profiles")
+      .select("full_name, avatar_url, email")
+      .eq("id", user.id)
+      .maybeSingle(),
+    supabase
+      .from("user_roles")
+      .select("role:roles(slug, role_permissions(permission:permissions(key)))")
+      .eq("profile_id", user.id),
+    supabase
+      .from("students")
+      .select("id")
+      .eq("profile_id", user.id)
+      .maybeSingle(),
+  ]);
+
+  if (profileError) {
+    console.error("[auth/permissions] Failed to load user profile:", profileError.message);
+  }
+  if (userRolesError) {
+    console.error("[auth/permissions] Failed to load user roles:", userRolesError.message);
+  }
+  if (studentError) {
+    console.error("[auth/permissions] Failed to load student link:", studentError.message);
+  }
 
   const roles: RoleSlug[] = [];
   const permissions = new Set<string>();

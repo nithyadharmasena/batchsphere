@@ -73,6 +73,8 @@ interface Props {
 
 const DEFAULT_PAGE_SIZE = 15;
 const NO_DEPARTMENT_SENTINEL = "__none__";
+const MAX_IMPORT_FILE_BYTES = 5 * 1024 * 1024;
+const ALLOWED_IMPORT_EXT_RE = /\.(csv|xlsx|xls)$/i;
 
 export function StudentsManager({
   initialStudents,
@@ -259,6 +261,17 @@ export function StudentsManager({
     const file = e.target.files?.[0];
     if (!file || importing) return;
 
+    if (!ALLOWED_IMPORT_EXT_RE.test(file.name)) {
+      toast.error("Please select a .csv, .xlsx, or .xls spreadsheet file.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+    if (file.size > MAX_IMPORT_FILE_BYTES) {
+      toast.error("Import file exceeds the 5 MB size limit.");
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      return;
+    }
+
     setImporting(true);
     try {
       let rows: Array<Record<string, unknown>> = [];
@@ -383,6 +396,7 @@ export function StudentsManager({
                   onChange={handleBulkFile}
                 />
                 <Button
+                  type="button"
                   variant="outline"
                   size="sm"
                   disabled={importing}
@@ -658,6 +672,7 @@ export function StudentsManager({
         </span>
         <div className="flex items-center gap-2">
           <Button
+            type="button"
             variant="outline"
             size="sm"
             aria-label="Previous page"
@@ -674,6 +689,7 @@ export function StudentsManager({
             Page {clampedPage} of {totalPages}
           </span>
           <Button
+            type="button"
             variant="outline"
             size="sm"
             aria-label="Next page"

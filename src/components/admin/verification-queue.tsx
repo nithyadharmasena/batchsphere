@@ -77,21 +77,23 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
               <TableCell>
                 <Badge variant="warning">{s.verification_status}</Badge>
               </TableCell>
-              <TableCell className="text-right space-x-2">
+              <TableCell className="whitespace-nowrap text-right space-x-2">
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
                   disabled={busyId === s.id}
                   onClick={() => handleDecision(s.id, false)}
                 >
-                  <X className="h-3.5 w-3.5" /> Reject
+                  <X className="h-3.5 w-3.5" aria-hidden="true" /> Reject
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   disabled={busyId === s.id}
                   onClick={() => handleDecision(s.id, true)}
                 >
-                  <Check className="h-3.5 w-3.5" /> Verify
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" /> Verify
                 </Button>
               </TableCell>
             </TableRow>

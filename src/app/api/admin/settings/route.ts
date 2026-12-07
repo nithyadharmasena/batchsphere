@@ -22,10 +22,11 @@ export async function GET() {
     const settings = await getSystemSettings();
     return NextResponse.json({ settings });
   } catch (err) {
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Failed to load settings" },
-      { status: 500 }
+    console.error(
+      "[admin/settings] Failed to load system settings:",
+      err instanceof Error ? err.message : "Unknown error"
     );
+    return NextResponse.json({ error: "Failed to load system settings." }, { status: 500 });
   }
 }
 
@@ -66,8 +67,11 @@ export async function PUT(request: Request) {
     .maybeSingle();
 
   if (readError) {
-    const status = readError.code === "42501" ? 403 : 500;
-    return NextResponse.json({ error: readError.message }, { status });
+    console.error("[admin/settings] Failed to read setting:", readError.message);
+    if (readError.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.json({ error: "Failed to load setting." }, { status: 500 });
   }
 
   const baseRaw = existingRow?.value ?? DEFAULT_SYSTEM_SETTINGS[key];
@@ -120,8 +124,11 @@ export async function PUT(request: Request) {
       .maybeSingle();
 
     if (error) {
-      const status = error.code === "42501" ? 403 : 500;
-      return NextResponse.json({ error: error.message }, { status });
+      console.error("[admin/settings] Failed to update setting:", error.message);
+      if (error.code === "42501") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+      return NextResponse.json({ error: "Failed to update setting." }, { status: 500 });
     }
 
     if (!data) {
@@ -151,8 +158,11 @@ export async function PUT(request: Request) {
         { status: 409 }
       );
     }
-    const status = error.code === "42501" ? 403 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/settings] Failed to insert setting:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.json({ error: "Failed to save setting." }, { status: 500 });
   }
 
   return NextResponse.json({ ok: true, setting: data });

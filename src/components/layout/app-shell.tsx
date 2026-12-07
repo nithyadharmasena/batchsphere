@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
@@ -199,9 +200,12 @@ export function AppShell({
           className="flex items-center gap-2.5 rounded-md aurora-ring"
         >
           {resolvedLogoUrl ? (
-            <img
+            <Image
               src={resolvedLogoUrl}
               alt={resolvedAppName}
+              width={32}
+              height={32}
+              unoptimized
               className="h-8 w-8 shrink-0 rounded-lg object-cover shadow-sm"
             />
           ) : (
@@ -247,6 +251,7 @@ export function AppShell({
                 <Link
                   key={item.href}
                   href={item.href}
+                  aria-current={active ? "page" : undefined}
                   onClick={() => setMobileOpen(false)}
                   className={cn(
                     "group relative flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-all aurora-ring",
@@ -394,7 +399,14 @@ export function AppShell({
               asChild
               className="relative hover:bg-accent/70 aurora-ring"
             >
-              <Link href="/portal/notifications" aria-label="Notifications">
+              <Link
+                href="/portal/notifications"
+                aria-label={
+                  unreadNotifications > 0
+                    ? `Notifications (${unreadNotifications} unread)`
+                    : "Notifications"
+                }
+              >
                 <Bell className="h-4 w-4" />
                 {unreadNotifications > 0 && (
                   <span className="absolute right-1.5 top-1.5 flex h-2 w-2 rounded-full bg-aurora-cyan ring-2 ring-background" />

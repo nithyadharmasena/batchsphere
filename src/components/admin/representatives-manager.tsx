@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Shield, Trash2, UserPlus } from "lucide-react";
+import { Shield, Trash2, UserCog, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -64,6 +64,8 @@ export function RepresentativesManager({
       setProfileId(defaultProfileId);
       setRoleId(defaultRoleId);
       router.refresh();
+    } catch {
+      toast.error("Network error while assigning role");
     } finally {
       setSubmitting(false);
     }
@@ -85,6 +87,8 @@ export function RepresentativesManager({
       }
       toast.success("Role revoked");
       router.refresh();
+    } catch {
+      toast.error("Network error while revoking role");
     } finally {
       setBusyAssignmentId(null);
     }
@@ -113,6 +117,8 @@ export function RepresentativesManager({
         currentlyEnabled ? "Permission removed from role" : "Permission assigned to role"
       );
       router.refresh();
+    } catch {
+      toast.error("Network error while updating role permission");
     } finally {
       setBusyPermId(null);
     }
@@ -128,18 +134,24 @@ export function RepresentativesManager({
     [rolePermissions, selectedPermRoleId]
   );
 
+  const repAssignments = React.useMemo(
+    () => assignments.filter((a) => a.role?.slug !== "student"),
+    [assignments]
+  );
+
   return (
     <div className="space-y-6">
-      <Card>
+      <Card className="glass-surface">
         <CardHeader>
           <CardTitle className="text-base">Assign Representative Role</CardTitle>
         </CardHeader>
         <CardContent>
           <form onSubmit={assignRole} className="flex flex-wrap gap-3">
             <select
+              aria-label="Select user profile"
               value={profileId}
               onChange={(e) => setProfileId(e.target.value)}
-              className="h-9 flex-1 min-w-[220px] rounded-md border bg-background px-3 text-sm"
+              className="h-9 min-w-[220px] flex-1 rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
             >
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -148,9 +160,10 @@ export function RepresentativesManager({
               ))}
             </select>
             <select
+              aria-label="Select role to assign"
               value={roleId}
               onChange={(e) => setRoleId(e.target.value)}
-              className="h-9 min-w-[200px] rounded-md border bg-background px-3 text-sm"
+              className="h-9 w-full min-w-[200px] rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm sm:w-auto aurora-ring"
             >
               {roles.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -158,42 +171,55 @@ export function RepresentativesManager({
                 </option>
               ))}
             </select>
-            <Button type="submit" disabled={submitting}>
-              <UserPlus className="h-3.5 w-3.5" /> {submitting ? "Assigning..." : "Assign Role"}
+            <Button type="submit" disabled={submitting || !profileId || !roleId}>
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />{" "}
+              {submitting ? "Assigning..." : "Assign Role"}
             </Button>
           </form>
         </CardContent>
       </Card>
 
-      <div className="grid gap-3 md:grid-cols-2">
-        {assignments
-          .filter((a) => a.role?.slug !== "student")
-          .map((a) => (
-            <Card key={a.id}>
-              <CardContent className="flex items-center justify-between p-4">
-                <div>
-                  <p className="text-sm font-medium">{a.profile?.full_name}</p>
-                  <p className="text-xs text-muted-foreground">{a.profile?.email}</p>
+      {repAssignments.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-10 text-center">
+            <UserCog className="mb-2 h-6 w-6 text-muted-foreground/60" aria-hidden="true" />
+            <p className="text-sm font-medium text-foreground">No representative roles assigned yet</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Assign a governance role above to delegate batch coordination permissions.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {repAssignments.map((a) => (
+            <Card key={a.id} className="glass-surface">
+              <CardContent className="flex items-center justify-between gap-3 p-4">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{a.profile?.full_name}</p>
+                  <p className="truncate text-xs text-muted-foreground">{a.profile?.email}</p>
                   <Badge className="mt-1.5">{a.role?.name}</Badge>
                 </div>
                 <Button
+                  type="button"
                   variant="ghost"
                   size="icon"
+                  aria-label={`Revoke ${a.role?.name ?? "role"} from ${a.profile?.full_name ?? "user"}`}
                   disabled={busyAssignmentId === a.id}
                   onClick={() => void revokeRole(a.id)}
                 >
-                  <Trash2 className="h-4 w-4 text-muted-foreground" />
+                  <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                 </Button>
               </CardContent>
             </Card>
           ))}
-      </div>
+        </div>
+      )}
 
       {isBatchOwner && permissions.length > 0 && editableRoles.length > 0 && (
-        <Card>
+        <Card className="glass-surface">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Shield className="h-4 w-4 text-primary" /> Role Permissions (Batch Owner Only)
+              <Shield className="h-4 w-4 text-primary" aria-hidden="true" /> Role Permissions (Batch Owner Only)
             </CardTitle>
             <CardDescription>
               Assign or revoke granular permissions such as{" "}
@@ -202,9 +228,10 @@ export function RepresentativesManager({
           </CardHeader>
           <CardContent className="space-y-4">
             <select
+              aria-label="Select representative role to configure permissions"
               value={selectedPermRoleId}
               onChange={(e) => setSelectedPermRoleId(e.target.value)}
-              className="h-9 w-full max-w-sm rounded-md border bg-background px-3 text-sm"
+              className="h-9 w-full max-w-sm rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
             >
               {editableRoles.map((r) => (
                 <option key={r.id} value={r.id}>
@@ -230,7 +257,7 @@ export function RepresentativesManager({
                       checked={enabled}
                       disabled={busyPermId === perm.id}
                       onChange={() => void toggleRolePermission(perm.id, enabled)}
-                      className="mt-0.5 h-4 w-4 rounded border-input accent-primary"
+                      className="mt-0.5 h-4 w-4 rounded border-input accent-primary aurora-ring"
                     />
                   </label>
                 );

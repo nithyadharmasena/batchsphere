@@ -10,7 +10,10 @@ import {
 } from "@/lib/validations/schemas";
 import type { Database } from "@/types/supabase";
 
-export async function GET() {
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 200;
+
+export async function GET(request: Request) {
   const ctx = await getAuthContext();
   if (!ctx) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
@@ -19,18 +22,36 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  const { searchParams } = new URL(request.url);
+  const rawPage = Number(searchParams.get("page") ?? "1");
+  const rawLimit = Number(searchParams.get("limit") ?? String(DEFAULT_PAGE_SIZE));
+  const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+  const limit =
+    Number.isInteger(rawLimit) && rawLimit >= 1
+      ? Math.min(rawLimit, MAX_PAGE_SIZE)
+      : DEFAULT_PAGE_SIZE;
+  const from = (page - 1) * limit;
+  const to = from + limit - 1;
+
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const { data, count, error } = await supabase
     .from("students")
-    .select("*, department:departments(*)")
-    .order("registration_number", { ascending: true });
+    .select("*, department:departments(*)", { count: "exact" })
+    .order("registration_number", { ascending: true })
+    .range(from, to);
 
   if (error) {
-    const status = error.code === "42501" ? 403 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/students] Failed to list students:", error.message);
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.json({ error: "Failed to load students." }, { status: 500 });
   }
 
-  return NextResponse.json({ students: data ?? [] });
+  return NextResponse.json({
+    students: data ?? [],
+    pagination: { page, limit, total: count ?? 0 },
+  });
 }
 
 export async function POST(request: Request) {
@@ -66,7 +87,9 @@ export async function POST(request: Request) {
     personal_email: parsed.data.personal_email?.trim() || null,
     department_id: parsed.data.department_id || null,
     status: parsed.data.status,
-    verification_status: parsed.data.verification_status ?? "verified",
+    verification_status:
+      parsed.data.verification_status ??
+      (parsed.data.status === "pending_verification" ? "pending" : "verified"),
     bio: parsed.data.bio,
     address: parsed.data.address?.trim() || null,
     emergency_contact: parsed.data.emergency_contact?.trim() || null,
@@ -80,15 +103,20 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    const status =
-      error.code === "23505"
-        ? 409
-        : error.code === "42501"
-          ? 403
-          : error.code === "23503"
-            ? 400
-            : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/students] Failed to create student:", error.message);
+    if (error.code === "23505") {
+      return NextResponse.json(
+        { error: "A student with that registration number, email, or index already exists." },
+        { status: 409 }
+      );
+    }
+    if (error.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (error.code === "23503") {
+      return NextResponse.json({ error: "Invalid department selection." }, { status: 400 });
+    }
+    return NextResponse.json({ error: "Failed to register student." }, { status: 500 });
   }
 
   await recordAuditLog({
@@ -136,7 +164,8 @@ export async function PATCH(request: Request) {
     .maybeSingle();
 
   if (readErr) {
-    return NextResponse.json({ error: readErr.message }, { status: 500 });
+    console.error("[admin/students] Failed to read student for update:", readErr.message);
+    return NextResponse.json({ error: "Failed to load student record." }, { status: 500 });
   }
   if (!existing) {
     return NextResponse.json({ error: "Student not found" }, { status: 404 });
@@ -185,8 +214,17 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) {
-    const status = error.code === "23505" ? 409 : error.code === "23503" ? 400 : 500;
-    return NextResponse.json({ error: error.message }, { status });
+    console.error("[admin/students] Failed to update student:", error.message);
+    if (error.code === "23505") {
+      return NextResponse.json(
+        { error: "A student with that registration number, email, or index already exists." },
+        { status: 409 }
+      );
+    }
+    if (error.code === "23503") {
+      return NextResponse.json({ error: "Invalid department selection." }, { status: 400 });
+    }
+    return NextResponse.json({ error: "Failed to update student." }, { status: 500 });
   }
 
   await recordAuditLog({
@@ -234,7 +272,8 @@ export async function DELETE(request: Request) {
     .maybeSingle();
 
   if (error) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    console.error("[admin/students] Failed to delete student:", error.message);
+    return NextResponse.json({ error: "Failed to delete student." }, { status: 500 });
   }
   if (!deleted) {
     return NextResponse.json({ error: "Student not found" }, { status: 404 });

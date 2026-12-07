@@ -3,14 +3,13 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { createClient } from "@/lib/supabase/client";
+import { Inbox } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/utils";
 
 export function RequestsAdminManager({
-  userId,
   requests,
 }: {
   userId: string;
@@ -28,16 +27,23 @@ export function RequestsAdminManager({
   const [busyId, setBusyId] = React.useState<string | null>(null);
 
   const updateStatus = async (id: string, status: "approved" | "rejected" | "in_review") => {
+    if (busyId) return;
     setBusyId(id);
     try {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("student_requests")
-        .update({ status, handled_by: userId, handled_at: new Date().toISOString() })
-        .eq("id", id);
-      if (error) return toast.error(error.message);
-      toast.success(`Request marked as ${status}`);
+      const res = await fetch("/api/admin/requests", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        toast.error(body.error ?? "Failed to update request status");
+        return;
+      }
+      toast.success(`Request marked as ${status.replace(/_/g, " ")}`);
       router.refresh();
+    } catch {
+      toast.error("Network error while updating request status");
     } finally {
       setBusyId(null);
     }
@@ -47,55 +53,75 @@ export function RequestsAdminManager({
     <div className="space-y-3">
       {requests.length === 0 ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            No student requests in the queue.
+          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+            <Inbox className="mb-2 h-6 w-6 text-muted-foreground/60" aria-hidden="true" />
+            <p className="text-sm font-medium text-foreground">No student requests in the queue</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Incoming transcript, verification, and leave requests will appear here.
+            </p>
           </CardContent>
         </Card>
       ) : (
         requests.map((req) => (
-          <Card key={req.id}>
-            <CardHeader className="flex flex-row items-start justify-between gap-4 pb-2">
-              <div>
-                <div className="flex items-center gap-2">
+          <Card key={req.id} className="glass-surface">
+            <CardHeader className="flex flex-col gap-3 pb-2 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
                   <CardTitle className="text-base">{req.subject}</CardTitle>
-                  <Badge variant="outline">{req.request_type}</Badge>
+                  <Badge variant="outline" className="capitalize">
+                    {req.request_type.replace(/_/g, " ")}
+                  </Badge>
                   <Badge
                     variant={
                       req.status === "approved"
                         ? "success"
                         : req.status === "rejected"
-                        ? "destructive"
-                        : "warning"
+                          ? "destructive"
+                          : "warning"
                     }
+                    className="capitalize"
                   >
-                    {req.status}
+                    {req.status.replace(/_/g, " ")}
                   </Badge>
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {req.student?.registration_number} — {req.student?.full_name} ·{" "}
                   {formatDateTime(req.created_at)}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                {req.status === "pending" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busyId === req.id}
+                    onClick={() => void updateStatus(req.id, "in_review")}
+                  >
+                    In Review
+                  </Button>
+                )}
                 <Button
+                  type="button"
                   size="sm"
                   variant="outline"
-                  disabled={busyId === req.id}
-                  onClick={() => updateStatus(req.id, "rejected")}
+                  disabled={busyId === req.id || req.status === "rejected"}
+                  onClick={() => void updateStatus(req.id, "rejected")}
                 >
                   Reject
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
-                  disabled={busyId === req.id}
-                  onClick={() => updateStatus(req.id, "approved")}
+                  disabled={busyId === req.id || req.status === "approved"}
+                  onClick={() => void updateStatus(req.id, "approved")}
                 >
                   Approve
                 </Button>
               </div>
             </CardHeader>
             <CardContent>
-              <p className="text-sm text-muted-foreground">{req.description}</p>
+              <p className="whitespace-pre-wrap text-sm text-muted-foreground">{req.description}</p>
             </CardContent>
           </Card>
         ))

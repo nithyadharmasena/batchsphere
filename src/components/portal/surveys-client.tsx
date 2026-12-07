@@ -237,6 +237,8 @@ export function PortalSurveysClient({
       });
       toast.success(isUpdate ? "Response updated" : "Response recorded");
       router.refresh();
+    } catch {
+      toast.error("Network error while saving your survey response. Please try again.");
     } finally {
       setBusySurveyId(null);
     }
@@ -268,8 +270,8 @@ export function PortalSurveysClient({
           );
 
           return (
-            <Card key={s.id}>
-              <CardHeader className="flex flex-row items-start justify-between gap-3">
+            <Card key={s.id} className="glass-surface">
+              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <CardTitle className="text-base">{s.title}</CardTitle>
@@ -296,15 +298,23 @@ export function PortalSurveysClient({
 
                   return (
                     <div key={q.id} className="space-y-2">
-                      <p className="text-sm font-medium">{q.question_text}</p>
+                      <p className="text-sm font-medium">
+                        {q.question_text}
+                        {q.is_required !== false && (
+                          <span className="ml-1 text-destructive" aria-hidden="true">
+                            *
+                          </span>
+                        )}
+                      </p>
 
                       {qType === "single_choice" && (
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2" role="group" aria-label={q.question_text}>
                           {(Array.isArray(q.options) ? q.options : []).map((opt) => (
                             <Button
                               key={opt}
                               type="button"
                               size="sm"
+                              aria-pressed={currentVal === opt}
                               disabled={locked || busy}
                               variant={currentVal === opt ? "default" : "outline"}
                               onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: opt }))}
@@ -316,7 +326,7 @@ export function PortalSurveysClient({
                       )}
 
                       {qType === "multiple_choice" && (
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2" role="group" aria-label={q.question_text}>
                           {(Array.isArray(q.options) ? q.options : []).map((opt) => {
                             const selectedList = Array.isArray(currentVal) ? currentVal : [];
                             const isSelected = selectedList.includes(opt);
@@ -325,6 +335,7 @@ export function PortalSurveysClient({
                                 key={opt}
                                 type="button"
                                 size="sm"
+                                aria-pressed={isSelected}
                                 disabled={locked || busy}
                                 variant={isSelected ? "default" : "outline"}
                                 onClick={() => toggleMultiChoice(q.id, opt)}
@@ -337,12 +348,13 @@ export function PortalSurveysClient({
                       )}
 
                       {qType === "rating" && (
-                        <div className="flex flex-wrap gap-2">
+                        <div className="flex flex-wrap gap-2" role="group" aria-label={q.question_text}>
                           {[1, 2, 3, 4, 5].map((score) => (
                             <Button
                               key={score}
                               type="button"
                               size="sm"
+                              aria-pressed={currentVal === score}
                               disabled={locked || busy}
                               variant={currentVal === score ? "default" : "outline"}
                               onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: score }))}
@@ -355,6 +367,7 @@ export function PortalSurveysClient({
 
                       {qType === "text" && (
                         <Textarea
+                          aria-label={q.question_text}
                           disabled={locked || busy}
                           placeholder="Enter your response..."
                           value={typeof currentVal === "string" ? currentVal : ""}

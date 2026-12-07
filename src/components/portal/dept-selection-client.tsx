@@ -168,7 +168,7 @@ export function PortalDeptSelectionClient({
                       pref.setter(e.target.value);
                     }}
                     disabled={saving}
-                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                    className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm text-foreground shadow-sm aurora-ring"
                   >
                     <option value="">None</option>
                     {departments.map((d) => (

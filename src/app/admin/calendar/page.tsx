@@ -21,11 +21,11 @@ export default async function AdminCoordinationCalendarPage() {
 
   const [
     settings,
-    { data: events },
-    { data: surveys },
-    { data: announcements },
-    { data: userRoles },
-    { data: documents },
+    { data: events, error: eventsErr },
+    { data: surveys, error: surveysErr },
+    { data: announcements, error: announcementsErr },
+    { data: userRoles, error: rolesErr },
+    { data: documents, error: docsErr },
   ] = await Promise.all([
     getSystemSettings().catch(() => null),
     supabase
@@ -33,29 +33,35 @@ export default async function AdminCoordinationCalendarPage() {
       .select(
         "id, title, description, event_type, location, meeting_url, start_time, end_time, status, responsible_rep_id, attachment_document_id"
       )
-      .order("start_time", { ascending: true }),
+      .order("start_time", { ascending: true })
+      .limit(500),
     supabase
       .from("surveys")
       .select("id, title, description, status, closes_at")
       .not("closes_at", "is", null)
-      .order("closes_at", { ascending: true }),
+      .order("closes_at", { ascending: true })
+      .limit(200),
     supabase
       .from("announcements")
       .select("id, title, content, category, priority, expires_at")
       .not("expires_at", "is", null)
-      .order("expires_at", { ascending: true }),
+      .order("expires_at", { ascending: true })
+      .limit(200),
     supabase
       .from("user_roles")
       .select(
         "profile:profiles!user_roles_profile_id_fkey(id, full_name, email), role:roles(slug, name, role_permissions(permission:permissions(key)))"
-      ),
+      )
+      .limit(500),
     supabase
       .from("documents")
       .select("id, title, file_name, category")
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .limit(200),
   ]);
 
   const timeZone = settings?.system_preferences.timezone || "Asia/Colombo";
+  const hasError = Boolean(eventsErr || surveysErr || announcementsErr || rolesErr || docsErr);
 
   const representatives = extractEligibleRepresentatives(
     (userRoles ?? []) as unknown as RawUserRoleRow[]
@@ -95,6 +101,15 @@ export default async function AdminCoordinationCalendarPage() {
           {timeZone}).
         </p>
       </div>
+
+      {hasError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          Some calendar items could not be loaded right now. Please refresh to try again.
+        </div>
+      )}
 
       <CoordinationCalendarClient
         userId={ctx.userId}

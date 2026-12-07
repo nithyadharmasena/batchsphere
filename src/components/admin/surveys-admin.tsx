@@ -251,6 +251,8 @@ export function SurveysAdminManager({
       setAllowEditing(false);
       setEditableRoles(["student"]);
       router.refresh();
+    } catch {
+      toast.error("Network error while creating survey");
     } finally {
       setCreating(false);
     }
@@ -370,6 +372,8 @@ export function SurveysAdminManager({
       toast.success("Survey updated");
       setEditingSurvey(null);
       router.refresh();
+    } catch {
+      toast.error("Network error while updating survey");
     } finally {
       setSavingEdit(false);
     }
@@ -407,7 +411,7 @@ export function SurveysAdminManager({
                 aria-label="Primary question type"
                 value={questionType}
                 onChange={(e) => setQuestionType(e.target.value as QuestionType)}
-                className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
               >
                 {QUESTION_TYPE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -441,7 +445,7 @@ export function SurveysAdminManager({
                   id="new-survey-status"
                   value={status}
                   onChange={(e) => setStatus(e.target.value as SurveyStatus)}
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                  className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
                 >
                   <option value="draft">Draft</option>
                   <option value="active">Active</option>
@@ -515,46 +519,58 @@ export function SurveysAdminManager({
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {surveys.map((s) => (
-          <Card key={s.id}>
-            <CardHeader className="flex flex-row items-center justify-between gap-2 pb-2">
-              <CardTitle className="text-base">{s.title}</CardTitle>
-              <div className="flex flex-wrap items-center gap-2">
-                {s.is_anonymous && <Badge variant="outline">Anonymous</Badge>}
-                <Badge variant={s.status === "active" ? "success" : "secondary"}>{s.status}</Badge>
-                {(s.is_anonymous ? isBatchOwner : canViewResponses) && (
-                  <Button size="sm" variant="outline" asChild>
-                    <Link href={`/admin/surveys/${s.id}/responses`}>
-                      <BarChart3 className="h-3.5 w-3.5" /> Responses
-                    </Link>
+      {surveys.length === 0 ? (
+        <Card>
+          <CardContent className="flex flex-col items-center justify-center py-12 text-center">
+            <BarChart3 className="mb-2 h-6 w-6 text-muted-foreground/60" aria-hidden="true" />
+            <p className="text-sm font-medium text-foreground">No surveys created yet</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Create a quick poll or feedback survey above to gather batch responses.
+            </p>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {surveys.map((s) => (
+            <Card key={s.id} className="glass-surface">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-2">
+                <CardTitle className="text-base">{s.title}</CardTitle>
+                <div className="flex flex-wrap items-center gap-2">
+                  {s.is_anonymous && <Badge variant="outline">Anonymous</Badge>}
+                  <Badge variant={s.status === "active" ? "success" : "secondary"}>{s.status}</Badge>
+                  {(s.is_anonymous ? isBatchOwner : canViewResponses) && (
+                    <Button size="sm" variant="outline" asChild>
+                      <Link href={`/admin/surveys/${s.id}/responses`}>
+                        <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" /> Responses
+                      </Link>
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => openEditDialog(s)}
+                  >
+                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" /> Open / Edit
                   </Button>
-                )}
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => openEditDialog(s)}
-                >
-                  <Pencil className="h-3.5 w-3.5" /> Open / Edit
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-1.5 text-sm text-muted-foreground">
-              <p>{s.description || "No description"}</p>
-              <p className="text-xs font-medium text-foreground">
-                {s.survey_responses?.length ?? 0} total responses ·{" "}
-                {s.survey_questions?.length ?? 0} question(s) ·{" "}
-                {s.is_anonymous
-                  ? "Anonymous (editing disabled)"
-                  : s.allow_response_editing
-                    ? "Editing enabled"
-                    : "Editing disabled"}
-              </p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+                </div>
+              </CardHeader>
+              <CardContent className="space-y-1.5 text-sm text-muted-foreground">
+                <p>{s.description || "No description"}</p>
+                <p className="text-xs font-medium text-foreground">
+                  {s.survey_responses?.length ?? 0} total responses ·{" "}
+                  {s.survey_questions?.length ?? 0} question(s) ·{" "}
+                  {s.is_anonymous
+                    ? "Anonymous (editing disabled)"
+                    : s.allow_response_editing
+                      ? "Editing enabled"
+                      : "Editing disabled"}
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
 
       <Dialog open={editingSurvey !== null} onOpenChange={(open) => !open && setEditingSurvey(null)}>
         <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">

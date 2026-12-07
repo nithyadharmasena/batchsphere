@@ -79,6 +79,8 @@ export function EventsAdminManager({
       setEndTime("");
       setEventType("meeting");
       router.refresh();
+    } catch {
+      toast.error("Network error while scheduling event");
     } finally {
       setSubmitting(false);
     }

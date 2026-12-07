@@ -1,39 +1,38 @@
 import { z } from "zod";
 
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/;
+
+const noControlChars = (label: string) =>
+  z.string().refine((v) => !CONTROL_CHARS_RE.test(v), `${label} contains invalid control characters`);
+
 export const studentImportRowSchema = z.object({
-  registration_number: z
-    .string()
-    .trim()
-    .min(2, "Registration number required")
-    .max(40, "Registration number too long")
-    .transform((v) => v.trim().toUpperCase()),
-  index_number: z
-    .string()
-    .trim()
-    .max(40, "Index number too long")
+  registration_number: noControlChars("Registration number")
+    .pipe(
+      z
+        .string()
+        .trim()
+        .min(2, "Registration number required")
+        .max(40, "Registration number too long")
+        .transform((v) => v.trim().toUpperCase())
+    ),
+  index_number: noControlChars("Index number")
+    .pipe(z.string().trim().max(40, "Index number too long"))
     .optional()
     .nullable(),
-  full_name: z
-    .string()
-    .trim()
-    .min(2, "Full name required")
-    .max(160, "Full name too long"),
+  full_name: noControlChars("Full name")
+    .pipe(z.string().trim().min(2, "Full name required").max(160, "Full name too long")),
   email: z
     .string()
     .trim()
     .email("Valid email required")
     .max(254, "Email too long")
     .transform((v) => v.trim().toLowerCase()),
-  phone: z
-    .string()
-    .trim()
-    .max(32, "Phone number too long")
+  phone: noControlChars("Phone number")
+    .pipe(z.string().trim().max(32, "Phone number too long"))
     .optional()
     .nullable(),
-  department_code: z
-    .string()
-    .trim()
-    .max(16, "Department code too long")
+  department_code: noControlChars("Department code")
+    .pipe(z.string().trim().max(16, "Department code too long"))
     .optional()
     .nullable(),
   status: z
