@@ -13,13 +13,18 @@ import {
   Download,
   ChevronLeft,
   ChevronRight,
+  ArrowUp,
+  ArrowDown,
   ArrowUpDown,
   Eye,
+  FileSpreadsheet,
+  Users,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -28,7 +33,21 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { Department, Student } from "@/types/database";
 
 interface Props {
@@ -48,6 +67,7 @@ interface Props {
 }
 
 const PAGE_SIZE = 15;
+const NO_DEPARTMENT_SENTINEL = "__none__";
 
 export function StudentsManager({
   initialStudents,
@@ -178,54 +198,64 @@ export function StudentsManager({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-72">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search name, reg no, email..."
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
+      <Card>
+        <CardContent className="flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2.5">
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+              <Input
+                aria-label="Search students by name, registration number, or email"
+                placeholder="Search name, reg no, email..."
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                className="pl-8"
+              />
+            </div>
+
+            <Select
+              value={statusFilter}
+              onValueChange={(value) => {
+                setStatusFilter(value);
                 setPage(1);
               }}
-              className="pl-8"
-            />
+            >
+              <SelectTrigger aria-label="Filter by status" className="w-full sm:w-[185px]">
+                <SelectValue placeholder="All Statuses" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Statuses</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="pending_verification">Pending Verification</SelectItem>
+                <SelectItem value="suspended">Suspended</SelectItem>
+                <SelectItem value="graduated">Graduated</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={deptFilter}
+              onValueChange={(value) => {
+                setDeptFilter(value);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger aria-label="Filter by department" className="w-full sm:w-[225px]">
+                <SelectValue placeholder="All Departments" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Departments</SelectItem>
+                {departments.map((d) => (
+                  <SelectItem key={d.id} value={d.id}>
+                    {d.code} — {d.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="h-9 rounded-md border bg-background px-3 text-sm"
-          >
-            <option value="all">All Statuses</option>
-            <option value="active">Active</option>
-            <option value="pending_verification">Pending Verification</option>
-            <option value="suspended">Suspended</option>
-            <option value="graduated">Graduated</option>
-          </select>
-
-          <select
-            value={deptFilter}
-            onChange={(e) => {
-              setDeptFilter(e.target.value);
-              setPage(1);
-            }}
-            className="h-9 rounded-md border bg-background px-3 text-sm"
-          >
-            <option value="all">All Departments</option>
-            {departments.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.code} — {d.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
           {canImportExport && (
             <>
               <input
@@ -240,11 +270,11 @@ export function StudentsManager({
                 size="sm"
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload className="h-3.5 w-3.5" /> Import CSV/Excel
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" /> Import CSV/Excel
               </Button>
               <Button variant="outline" size="sm" asChild>
                 <a href="/api/students/export">
-                  <Download className="h-3.5 w-3.5" /> Export CSV
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" /> Export CSV
                 </a>
               </Button>
             </>
@@ -254,50 +284,103 @@ export function StudentsManager({
             <Dialog open={addOpen} onOpenChange={setAddOpen}>
               <DialogTrigger asChild>
                 <Button size="sm">
-                  <Plus className="h-3.5 w-3.5" /> Add Student
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Student
                 </Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
                   <DialogTitle>Register New Student</DialogTitle>
+                  <DialogDescription>
+                    Create a new student record in the batch directory.
+                  </DialogDescription>
                 </DialogHeader>
-                <form onSubmit={handleCreateStudent} className="space-y-3">
-                  <Input
-                    required
-                    placeholder="Registration Number (e.g. EG/2024/0001)"
-                    value={regNo}
-                    onChange={(e) => setRegNo(e.target.value)}
-                  />
-                  <Input
-                    required
-                    placeholder="Full Name"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                  />
-                  <Input
-                    required
-                    type="email"
-                    placeholder="University Email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                  />
-                  <Input
-                    placeholder="Phone (optional)"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
-                  <select
-                    value={deptId}
-                    onChange={(e) => setDeptId(e.target.value)}
-                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                  >
-                    <option value="">No Department Assigned</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.code} — {d.name}
-                      </option>
-                    ))}
-                  </select>
+                <form onSubmit={handleCreateStudent} className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="add-student-regno"
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      Registration Number
+                    </label>
+                    <Input
+                      id="add-student-regno"
+                      required
+                      placeholder="Registration Number (e.g. EG/2024/0001)"
+                      value={regNo}
+                      onChange={(e) => setRegNo(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="add-student-name"
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      Full Name
+                    </label>
+                    <Input
+                      id="add-student-name"
+                      required
+                      placeholder="Full Name"
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="add-student-email"
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      University Email
+                    </label>
+                    <Input
+                      id="add-student-email"
+                      required
+                      type="email"
+                      placeholder="University Email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="add-student-phone"
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      Phone (optional)
+                    </label>
+                    <Input
+                      id="add-student-phone"
+                      placeholder="Phone (optional)"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="add-student-department"
+                      className="block text-xs font-medium text-muted-foreground"
+                    >
+                      Department
+                    </label>
+                    <Select
+                      value={deptId || NO_DEPARTMENT_SENTINEL}
+                      onValueChange={(value) =>
+                        setDeptId(value === NO_DEPARTMENT_SENTINEL ? "" : value)
+                      }
+                    >
+                      <SelectTrigger id="add-student-department" aria-label="Department">
+                        <SelectValue placeholder="No Department Assigned" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_DEPARTMENT_SENTINEL}>No Department Assigned</SelectItem>
+                        {departments.map((d) => (
+                          <SelectItem key={d.id} value={d.id}>
+                            {d.code} — {d.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
                   <Button type="submit" className="w-full" disabled={saving}>
                     {saving ? "Saving..." : "Register Student"}
                   </Button>
@@ -305,34 +388,69 @@ export function StudentsManager({
               </DialogContent>
             </Dialog>
           )}
-        </div>
-      </div>
+          </div>
+        </CardContent>
+      </Card>
 
       <Table>
         <TableHeader>
           <TableRow>
-            <TableHead>
+            <TableHead
+              aria-sort={
+                sortField === "registration_number"
+                  ? sortAsc
+                    ? "ascending"
+                    : "descending"
+                  : "none"
+              }
+            >
               <button
                 type="button"
-                className="inline-flex items-center gap-1"
+                className="inline-flex items-center gap-1 rounded aurora-ring"
                 onClick={() => {
                   setSortField("registration_number");
                   setSortAsc((v) => !v);
                 }}
               >
-                Reg No <ArrowUpDown className="h-3 w-3" />
+                Reg No{" "}
+                {sortField === "registration_number" ? (
+                  sortAsc ? (
+                    <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                  )
+                ) : (
+                  <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                )}
               </button>
             </TableHead>
-            <TableHead>
+            <TableHead
+              aria-sort={
+                sortField === "full_name"
+                  ? sortAsc
+                    ? "ascending"
+                    : "descending"
+                  : "none"
+              }
+            >
               <button
                 type="button"
-                className="inline-flex items-center gap-1"
+                className="inline-flex items-center gap-1 rounded aurora-ring"
                 onClick={() => {
                   setSortField("full_name");
                   setSortAsc((v) => !v);
                 }}
               >
-                Name <ArrowUpDown className="h-3 w-3" />
+                Name{" "}
+                {sortField === "full_name" ? (
+                  sortAsc ? (
+                    <ArrowUp className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <ArrowDown className="h-3 w-3" aria-hidden="true" />
+                  )
+                ) : (
+                  <ArrowUpDown className="h-3 w-3" aria-hidden="true" />
+                )}
               </button>
             </TableHead>
             <TableHead>Email</TableHead>
@@ -344,19 +462,32 @@ export function StudentsManager({
         <TableBody>
           {paginated.length === 0 ? (
             <TableRow>
-              <TableCell colSpan={6} className="py-10 text-center text-muted-foreground">
-                No students match your current filters.
+              <TableCell colSpan={6} className="py-12 text-center">
+                <div className="mx-auto flex max-w-sm flex-col items-center justify-center">
+                  <Users className="mb-2 h-6 w-6 text-muted-foreground/60" aria-hidden="true" />
+                  <p className="text-sm font-medium text-foreground">No matching students found</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Try adjusting your search query or status/department filters.
+                  </p>
+                </div>
               </TableCell>
             </TableRow>
           ) : (
             paginated.map((s) => (
               <TableRow key={s.id}>
-                <TableCell className="font-mono text-xs font-medium">
+                <TableCell className="whitespace-nowrap font-mono text-xs font-medium">
                   {s.registration_number}
                 </TableCell>
-                <TableCell className="font-medium">{s.full_name}</TableCell>
-                <TableCell className="text-muted-foreground">{s.email}</TableCell>
-                <TableCell>{s.department?.code ?? "—"}</TableCell>
+                <TableCell className="max-w-[220px] truncate font-medium" title={s.full_name}>
+                  {s.full_name}
+                </TableCell>
+                <TableCell
+                  className="max-w-[240px] truncate text-muted-foreground"
+                  title={s.email}
+                >
+                  {s.email}
+                </TableCell>
+                <TableCell className="whitespace-nowrap">{s.department?.code ?? "—"}</TableCell>
                 <TableCell>
                   <Badge
                     variant={
@@ -364,16 +495,19 @@ export function StudentsManager({
                         ? "success"
                         : s.status === "pending_verification"
                         ? "warning"
-                        : "destructive"
+                        : s.status === "suspended"
+                        ? "destructive"
+                        : "secondary"
                     }
+                    className="capitalize whitespace-nowrap"
                   >
                     {s.status.replace(/_/g, " ")}
                   </Badge>
                 </TableCell>
-                <TableCell className="text-right">
+                <TableCell className="whitespace-nowrap text-right">
                   <Button variant="ghost" size="sm" asChild>
                     <Link href={`/admin/students/${s.id}`}>
-                      <Eye className="h-3.5 w-3.5" /> View
+                      <Eye className="h-3.5 w-3.5" aria-hidden="true" /> View
                     </Link>
                   </Button>
                 </TableCell>
@@ -383,48 +517,57 @@ export function StudentsManager({
         </TableBody>
       </Table>
 
-      <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/75 bg-card/70 px-4 py-2.5 text-xs text-muted-foreground">
+        <span className="tabular-nums">
           Showing {paginated.length} of {filtered.length} students
         </span>
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
+            aria-label="Previous page"
             disabled={page <= 1}
             onClick={() => setPage((p) => p - 1)}
           >
-            <ChevronLeft className="h-3.5 w-3.5" />
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
-          <span>
+          <span className="min-w-[80px] text-center font-medium tabular-nums text-foreground">
             Page {page} of {totalPages}
           </span>
           <Button
             variant="outline"
             size="sm"
+            aria-label="Next page"
             disabled={page >= totalPages}
             onClick={() => setPage((p) => p + 1)}
           >
-            <ChevronRight className="h-3.5 w-3.5" />
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Button>
         </div>
       </div>
 
       {importHistory.length > 0 && (
-        <div className="rounded-lg border p-4 space-y-2">
-          <h3 className="text-sm font-medium">Recent Import History</h3>
-          <div className="space-y-1 text-xs text-muted-foreground">
-            {importHistory.map((h) => (
-              <div key={h.id} className="flex justify-between">
-                <span>{h.filename}</span>
-                <span>
-                  {h.imported_rows}/{h.total_rows} imported · {h.duplicate_rows} duplicates ·{" "}
-                  {h.error_rows} errors
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <Card>
+          <CardHeader className="border-b border-border/60 pb-3">
+            <CardTitle className="flex items-center gap-2 text-sm">
+              <FileSpreadsheet className="h-4 w-4 text-aurora-cyan" aria-hidden="true" />
+              Recent Import History
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-3">
+            <div className="divide-y divide-border/60 text-xs text-muted-foreground">
+              {importHistory.map((h) => (
+                <div key={h.id} className="flex flex-wrap items-center justify-between gap-2 py-2 first:pt-0 last:pb-0">
+                  <span className="font-medium text-foreground">{h.filename}</span>
+                  <span className="tabular-nums">
+                    {h.imported_rows}/{h.total_rows} imported · {h.duplicate_rows} duplicates ·{" "}
+                    {h.error_rows} errors
+                  </span>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
       )}
     </div>
   );

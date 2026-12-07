@@ -3,12 +3,19 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { Calendar, Clock, MapPin, Plus, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { formatDateTime } from "@/lib/utils";
 
 export function EventsAdminManager({
@@ -57,57 +64,165 @@ export function EventsAdminManager({
   return (
     <div className="space-y-6">
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Schedule Event or Meeting</CardTitle>
+        <CardHeader className="border-b border-border/60 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-aurora-blue/25 bg-aurora-blue/15 text-aurora-blue">
+              <Calendar className="h-4 w-4" />
+            </div>
+            <CardTitle className="text-base">Schedule Event or Meeting</CardTitle>
+          </div>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleCreate} className="grid gap-3 sm:grid-cols-2">
-            <Input required placeholder="Event Title" value={title} onChange={(e) => setTitle(e.target.value)} />
-            <Input placeholder="Location or Zoom/Meet link" value={location} onChange={(e) => setLocation(e.target.value)} />
-            <Input required type="datetime-local" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-            <Input required type="datetime-local" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
-            <select
-              value={eventType}
-              onChange={(e) => setEventType(e.target.value)}
-              className="h-9 rounded-md border bg-background px-3 text-sm"
-            >
-              <option value="meeting">Meeting</option>
-              <option value="workshop">Workshop</option>
-              <option value="seminar">Seminar</option>
-              <option value="social">Social</option>
-              <option value="exam">Exam</option>
-              <option value="deadline">Deadline</option>
-            </select>
-            <Button type="submit">
-              <Plus className="h-3.5 w-3.5" /> Create Event
-            </Button>
-            <Textarea
-              className="sm:col-span-2"
-              placeholder="Event agenda or notes..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
+        <CardContent className="pt-5">
+          <form onSubmit={handleCreate} className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-title"
+                className="block text-xs font-medium text-muted-foreground"
+              >
+                Title
+              </label>
+              <Input
+                id="event-title"
+                required
+                placeholder="Event Title"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-location"
+                className="block text-xs font-medium text-muted-foreground"
+              >
+                Location
+              </label>
+              <Input
+                id="event-location"
+                placeholder="Location or Zoom/Meet link"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-start-time"
+                className="block text-xs font-medium text-muted-foreground"
+              >
+                Start Time
+              </label>
+              <Input
+                id="event-start-time"
+                required
+                type="datetime-local"
+                value={startTime}
+                onChange={(e) => setStartTime(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-end-time"
+                className="block text-xs font-medium text-muted-foreground"
+              >
+                End Time
+              </label>
+              <Input
+                id="event-end-time"
+                required
+                type="datetime-local"
+                value={endTime}
+                onChange={(e) => setEndTime(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="event-type"
+                className="block text-xs font-medium text-muted-foreground"
+              >
+                Event Type
+              </label>
+              <Select value={eventType} onValueChange={setEventType}>
+                <SelectTrigger id="event-type">
+                  <SelectValue placeholder="Select event type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="meeting">Meeting</SelectItem>
+                  <SelectItem value="workshop">Workshop</SelectItem>
+                  <SelectItem value="seminar">Seminar</SelectItem>
+                  <SelectItem value="social">Social</SelectItem>
+                  <SelectItem value="exam">Exam</SelectItem>
+                  <SelectItem value="deadline">Deadline</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-end">
+              <Button type="submit" className="w-full sm:w-auto">
+                <Plus className="h-3.5 w-3.5" /> Create Event
+              </Button>
+            </div>
+
+            <div className="space-y-1.5 sm:col-span-2">
+              <label
+                htmlFor="event-description"
+                className="block text-xs font-medium text-muted-foreground"
+              >
+                Description
+              </label>
+              <Textarea
+                id="event-description"
+                placeholder="Event agenda or notes..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+              />
+            </div>
           </form>
         </CardContent>
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        {events.map((ev) => (
-          <Card key={ev.id}>
-            <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-base">{ev.title}</CardTitle>
-              <Badge variant="secondary">{ev.event_type}</Badge>
-            </CardHeader>
-            <CardContent className="text-xs text-muted-foreground space-y-1">
-              <p>{formatDateTime(ev.start_time)}</p>
-              <p>{ev.location ?? "Online / TBA"}</p>
-              <p className="font-medium text-foreground pt-1">
-                {ev.event_registrations?.length ?? 0} registered
+      {events.length === 0 ? (
+        <Card>
+          <CardContent className="py-12">
+            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 py-10 text-center">
+              <Calendar className="mb-2.5 h-6 w-6 text-muted-foreground/60" />
+              <p className="text-sm font-medium text-foreground">No events scheduled yet</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Create an event or meeting above to publish it to the batch schedule.
               </p>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+            </div>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {events.map((ev) => (
+            <Card key={ev.id} className="transition-colors hover:border-aurora-violet/35">
+              <CardHeader className="flex flex-row items-start justify-between gap-3 pb-2.5">
+                <CardTitle className="text-base leading-snug">{ev.title}</CardTitle>
+                <Badge variant="secondary" className="shrink-0 capitalize">
+                  {ev.event_type}
+                </Badge>
+              </CardHeader>
+              <CardContent className="space-y-2 text-xs text-muted-foreground">
+                <p className="flex items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-aurora-blue" />
+                  <span>{formatDateTime(ev.start_time)}</span>
+                </p>
+                <p className="flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-aurora-cyan" />
+                  <span>{ev.location ?? "Online / TBA"}</span>
+                </p>
+                <p className="flex items-center gap-1.5 pt-1 font-medium text-foreground">
+                  <Users className="h-3.5 w-3.5 shrink-0 text-aurora-violet" />
+                  <span>{ev.event_registrations?.length ?? 0} registered</span>
+                </p>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
