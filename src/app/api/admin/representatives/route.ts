@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
+import { enforceDepartmentScope } from "@/lib/auth/department-scope";
 import { recordAuditLog } from "@/lib/audit";
 import { getClientIp } from "@/lib/security/rate-limit";
 import {
@@ -70,10 +71,48 @@ export async function POST(request: Request) {
     );
   }
 
+  const requestedDeptId =
+    typeof parsed.data.department_id === "string"
+      ? parsed.data.department_id.trim() || null
+      : null;
+
+  if (ctx.isDepartmentScoped) {
+    const scope = enforceDepartmentScope(ctx, requestedDeptId);
+    if (!scope.ok) {
+      return NextResponse.json({ error: scope.error }, { status: scope.status });
+    }
+  }
+
+  if (role.slug === "department_representative" && !requestedDeptId) {
+    return NextResponse.json(
+      { error: "A valid active department is required for Department Representative assignments." },
+      { status: 400 }
+    );
+  }
+
+  if (requestedDeptId) {
+    const { data: dept, error: deptErr } = await supabase
+      .from("departments")
+      .select("id, is_active")
+      .eq("id", requestedDeptId)
+      .maybeSingle();
+
+    if (deptErr) {
+      console.error("[admin/representatives] Failed to validate department:", deptErr.message);
+      return NextResponse.json({ error: "Failed to validate department." }, { status: 500 });
+    }
+    if (!dept || !dept.is_active) {
+      return NextResponse.json(
+        { error: "Selected department does not exist or is inactive." },
+        { status: 400 }
+      );
+    }
+  }
+
   const payload = {
     profile_id: parsed.data.profile_id,
     role_id: parsed.data.role_id,
-    department_id: parsed.data.department_id || null,
+    department_id: requestedDeptId,
     assigned_by: ctx.userId,
   };
 
@@ -141,7 +180,7 @@ export async function DELETE(request: Request) {
   const supabase = await createClient();
   const { data: existing, error: readErr } = await supabase
     .from("user_roles")
-    .select("id, profile_id, role_id, role:roles(slug, name)")
+    .select("id, profile_id, role_id, department_id, role:roles(slug, name, hierarchy_level)")
     .eq("id", parsed.data.id)
     .maybeSingle();
 
@@ -153,8 +192,13 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Role assignment not found" }, { status: 404 });
   }
 
-  const roleObj = existing.role as unknown as { slug?: string; name?: string } | null;
-  if (roleObj?.slug === "batch_owner" && !ctx.roles.includes("batch_owner")) {
+  const roleObj = existing.role as unknown as {
+    slug?: string;
+    name?: string;
+    hierarchy_level?: number;
+  } | null;
+
+  if (roleObj?.slug === "batch_owner") {
     await recordAuditLog({
       actorId: ctx.userId,
       actorType: "admin",
@@ -166,15 +210,63 @@ export async function DELETE(request: Request) {
       metadata: {
         target_profile_id: existing.profile_id,
         role_slug: roleObj.slug,
-        reason: "requires_super_admin",
+        reason: "super_admin_protected",
       },
       ipAddress: getClientIp(request),
       userAgent: request.headers.get("user-agent"),
     });
     return NextResponse.json(
-      { error: "Only Super Admin can revoke the Super Admin role" },
+      { error: "Super Admin role assignments are protected and cannot be deleted from role management." },
       { status: 403 }
     );
+  }
+
+  if (existing.profile_id === ctx.userId) {
+    const { data: ownRoles, error: ownRolesErr } = await supabase
+      .from("user_roles")
+      .select("id, role:roles(slug, hierarchy_level)")
+      .eq("profile_id", ctx.userId);
+
+    if (ownRolesErr) {
+      console.error("[admin/representatives] Failed to check self governance roles:", ownRolesErr.message);
+      return NextResponse.json({ error: "Failed to verify role assignment." }, { status: 500 });
+    }
+
+    const governanceLevels = (ownRoles ?? [])
+      .map((row) => {
+        const r = row.role as unknown as { slug?: string; hierarchy_level?: number } | null;
+        if (!r || r.slug === "student") return null;
+        return typeof r.hierarchy_level === "number" ? r.hierarchy_level : 100;
+      })
+      .filter((lvl): lvl is number => lvl !== null);
+
+    const highestGovernanceLevel =
+      governanceLevels.length > 0 ? Math.min(...governanceLevels) : null;
+    const targetLevel =
+      typeof roleObj?.hierarchy_level === "number" ? roleObj.hierarchy_level : 100;
+
+    if (highestGovernanceLevel !== null && targetLevel <= highestGovernanceLevel) {
+      await recordAuditLog({
+        actorId: ctx.userId,
+        actorType: "admin",
+        action: "REVOKE_ROLE_DENIED",
+        category: "security",
+        status: "denied",
+        entityType: "user_role",
+        entityId: existing.id,
+        metadata: {
+          target_profile_id: existing.profile_id,
+          role_slug: roleObj?.slug ?? null,
+          reason: "self_highest_governance_protected",
+        },
+        ipAddress: getClientIp(request),
+        userAgent: request.headers.get("user-agent"),
+      });
+      return NextResponse.json(
+        { error: "You cannot revoke your own highest-level governance role assignment." },
+        { status: 403 }
+      );
+    }
   }
 
   const { error } = await supabase

@@ -294,7 +294,7 @@ test("HIGH-02 & MED-14: Migration 024, settings helpers, RootLayout defaultTheme
   assert.match(shellSrc, /resolvedLogoUrl/);
   assert.match(shellSrc, /resolvedTheme === "dark" \? "light" : "dark"/);
   assert.match(shellSrc, /asChild/);
-  assert.match(shellSrc, /href="\/portal\/notifications"/);
+  assert.match(shellSrc, /mode === "admin" \? "\/admin\/notifications" : "\/portal\/notifications"/);
   assert.equal(shellSrc.includes("eslint-disable"), false);
   assert.match(shellSrc, /const permSet = React\.useMemo\(/);
 });

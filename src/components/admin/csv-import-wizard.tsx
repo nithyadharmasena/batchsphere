@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Upload,
   XCircle,
@@ -36,6 +37,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import {
   Table,
   TableBody,
@@ -64,6 +66,8 @@ export interface CsvImportWizardProps {
   onImportSuccess: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  isDepartmentScoped?: boolean;
+  assignedDepartment?: { id: string; code: string; name: string } | null;
 }
 
 type WizardStep = 1 | 2 | 3 | 4;
@@ -155,6 +159,8 @@ export function CsvImportWizard({
   onImportSuccess,
   open,
   onOpenChange,
+  isDepartmentScoped = false,
+  assignedDepartment = null,
 }: CsvImportWizardProps) {
   const [step, setStep] = React.useState<WizardStep>(1);
   const [customFields, setCustomFields] =
@@ -553,9 +559,12 @@ export function CsvImportWizard({
       setImportReport(report);
       setStep(4);
       if (report.imported > 0 || report.updated > 0) {
-        toast.success(
-          `Import complete: ${report.imported} inserted, ${report.updated} updated.`
-        );
+        const msg = `Import complete: ${report.imported} inserted, ${report.updated} updated.`;
+        toast.success(msg);
+        triggerSuccessFeedback({
+          title: "Student Import Complete",
+          description: `${report.imported} inserted, ${report.updated} updated. Existing unmentioned students were preserved.`,
+        });
         onImportSuccess();
       } else {
         toast.info("Import completed with 0 records modified.");
@@ -696,6 +705,25 @@ export function CsvImportWizard({
                 >
                   Choose Spreadsheet File
                 </Button>
+              </div>
+
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs space-y-1.5">
+                <p className="flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-200">
+                  <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Non-Destructive Data Integrity Guarantee
+                </p>
+                <p className="text-emerald-800/90 dark:text-emerald-200/90">
+                  Bulk import only adds new students or updates matched rows — existing students
+                  absent from this file are <strong>never deleted</strong>, blank CSV cells{" "}
+                  <strong>never overwrite</strong> existing values, and conflicting identifier
+                  matches are blocked safely.
+                </p>
+                {isDepartmentScoped && assignedDepartment && (
+                  <p className="font-medium text-foreground pt-0.5">
+                    Department Representative Scope: {assignedDepartment.code} —{" "}
+                    {assignedDepartment.name} (imports are restricted to this department).
+                  </p>
+                )}
               </div>
 
               <div className="rounded-lg border border-border/60 bg-muted/20 p-3.5 text-xs text-muted-foreground space-y-1">
@@ -1021,6 +1049,15 @@ export function CsvImportWizard({
                   <p className="mt-1 text-xl font-semibold tabular-nums text-red-700 dark:text-red-300">
                     {previewData.summary.errors}
                   </p>
+                </div>
+              </div>
+
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-200 flex items-start gap-2.5">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div>
+                  <span className="font-semibold">Safe Merge Active:</span> Students missing from
+                  this spreadsheet are never deleted, empty cells will not erase existing data, and
+                  any row with conflicting identifiers is blocked as an error.
                 </div>
               </div>
 

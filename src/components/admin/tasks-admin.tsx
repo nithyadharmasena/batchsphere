@@ -9,6 +9,7 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/utils";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import type { ContentVisibilityStatus } from "@/types/database";
 
 const VISIBILITY_OPTIONS: Array<{ value: ContentVisibilityStatus; label: string }> = [
@@ -36,6 +37,8 @@ export function TasksAdminManager({
   tasks,
   modules,
   departments = [],
+  isDepartmentScoped = false,
+  assignedDepartment = null,
 }: {
   userId: string;
   tasks: Array<{
@@ -50,8 +53,12 @@ export function TasksAdminManager({
   }>;
   modules: Array<{ id: string; code: string; title: string }>;
   departments?: Array<{ id: string; code: string; name: string }>;
+  isDepartmentScoped?: boolean;
+  assignedDepartment?: { id: string; code: string; name: string } | null;
 }) {
   const router = useRouter();
+  const assignedDepartmentId = assignedDepartment?.id ?? null;
+  const scopeMissing = isDepartmentScoped && !assignedDepartmentId;
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [moduleId, setModuleId] = React.useState("");
@@ -59,9 +66,15 @@ export function TasksAdminManager({
   const [priority, setPriority] = React.useState("medium");
   const [visibilityStatus, setVisibilityStatus] =
     React.useState<ContentVisibilityStatus>("published");
-  const [targetDeptId, setTargetDeptId] = React.useState("");
+  const [targetDeptId, setTargetDeptId] = React.useState(assignedDepartmentId ?? "");
   const [submitting, setSubmitting] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (isDepartmentScoped) {
+      setTargetDeptId(assignedDepartmentId ?? "");
+    }
+  }, [isDepartmentScoped, assignedDepartmentId]);
 
   const deptById = React.useMemo(
     () => new Map(departments.map((d) => [d.id, d])),
@@ -70,9 +83,10 @@ export function TasksAdminManager({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || scopeMissing) return;
     setSubmitting(true);
     try {
+      const effectiveDeptId = isDepartmentScoped ? assignedDepartmentId : targetDeptId || null;
       const res = await fetch("/api/admin/tasks", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -83,7 +97,7 @@ export function TasksAdminManager({
           due_date: dueDate ? new Date(dueDate).toISOString() : null,
           priority,
           visibility_status: visibilityStatus,
-          target_department_id: targetDeptId || null,
+          target_department_id: effectiveDeptId,
         }),
       });
       if (!res.ok) {
@@ -92,13 +106,17 @@ export function TasksAdminManager({
         return;
       }
       toast.success(visibilityStatus === "published" ? "Task created" : "Task saved");
+      triggerSuccessFeedback({
+        title: visibilityStatus === "published" ? "Task Created" : "Task Saved",
+        description: title.trim(),
+      });
       setTitle("");
       setDescription("");
       setModuleId("");
       setDueDate("");
       setPriority("medium");
       setVisibilityStatus("published");
-      setTargetDeptId("");
+      setTargetDeptId(isDepartmentScoped ? assignedDepartmentId ?? "" : "");
       router.refresh();
     } catch {
       toast.error("Network error while creating task");
@@ -128,6 +146,10 @@ export function TasksAdminManager({
         return;
       }
       toast.success("Task visibility updated");
+      triggerSuccessFeedback({
+        title: "Task Updated",
+        description: "Visibility and targeting settings saved.",
+      });
       router.refresh();
     } catch {
       toast.error("Network error while updating task");
@@ -210,19 +232,31 @@ export function TasksAdminManager({
               <label htmlFor="admin-task-department" className="block text-xs font-medium text-muted-foreground">
                 Target Audience
               </label>
-              <select
-                id="admin-task-department"
-                value={targetDeptId}
-                onChange={(e) => setTargetDeptId(e.target.value)}
-                className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
-              >
-                <option value="">All Departments</option>
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} — {d.name}
-                  </option>
-                ))}
-              </select>
+              {isDepartmentScoped ? (
+                <div
+                  id="admin-task-department"
+                  className="flex h-9 items-center rounded-md border border-border/70 bg-muted/40 px-3 text-xs font-medium text-foreground"
+                >
+                  Scoped to:{" "}
+                  {assignedDepartment
+                    ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                    : "Unassigned Department"}
+                </div>
+              ) : (
+                <select
+                  id="admin-task-department"
+                  value={targetDeptId}
+                  onChange={(e) => setTargetDeptId(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+                >
+                  <option value="">All Departments</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -253,7 +287,7 @@ export function TasksAdminManager({
               />
             </div>
             <div className="flex items-end">
-              <Button type="submit" className="w-full" disabled={submitting}>
+              <Button type="submit" className="w-full" disabled={submitting || scopeMissing}>
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />{" "}
                 {submitting ? "Creating..." : "Create Task"}
               </Button>
@@ -328,24 +362,33 @@ export function TasksAdminManager({
                       ))}
                     </select>
 
-                    <select
-                      aria-label={`Target department for ${t.title}`}
-                      value={t.target_department_id ?? ""}
-                      disabled={busyId === t.id}
-                      onChange={(e) =>
-                        void handlePatch(t.id, {
-                          target_department_id: e.target.value || null,
-                        })
-                      }
-                      className="h-8 w-full rounded-md border border-input/90 bg-background/85 px-2.5 text-xs shadow-sm aurora-ring"
-                    >
-                      <option value="">All Departments</option>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.code} — {d.name}
-                        </option>
-                      ))}
-                    </select>
+                    {isDepartmentScoped ? (
+                      <div className="flex h-8 items-center rounded-md border border-border/70 bg-muted/40 px-2.5 text-xs font-medium text-foreground">
+                        Scoped to:{" "}
+                        {assignedDepartment
+                          ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                          : "Unassigned"}
+                      </div>
+                    ) : (
+                      <select
+                        aria-label={`Target department for ${t.title}`}
+                        value={t.target_department_id ?? ""}
+                        disabled={busyId === t.id}
+                        onChange={(e) =>
+                          void handlePatch(t.id, {
+                            target_department_id: e.target.value || null,
+                          })
+                        }
+                        className="h-8 w-full rounded-md border border-input/90 bg-background/85 px-2.5 text-xs shadow-sm aurora-ring"
+                      >
+                        <option value="">All Departments</option>
+                        {departments.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.code} — {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </CardContent>
               </Card>

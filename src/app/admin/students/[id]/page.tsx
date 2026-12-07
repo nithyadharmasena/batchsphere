@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth/permissions";
+import { canAccessDepartmentResource, getDepartmentScope } from "@/lib/auth/department-scope";
 import { calculateGPA } from "@/lib/academics/gpa";
 import { getGpaPolicy } from "@/lib/settings";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -18,10 +19,30 @@ export default async function AdminStudentDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requirePermission("students.view");
+  const ctx = await requirePermission("students.view");
   const { id } = await params;
   if (!uuidSchema.safeParse(id).success) {
     notFound();
+  }
+
+  const deptScope = getDepartmentScope(ctx);
+  if (deptScope.scoped && deptScope.missingAssignment) {
+    return (
+      <div className="space-y-6">
+        <Button variant="outline" size="sm" asChild>
+          <Link href="/admin/students">
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" /> Back
+          </Link>
+        </Button>
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300"
+        >
+          No department is assigned to your Department Representative account. Contact a Super Admin
+          to view department student profiles.
+        </div>
+      </div>
+    );
   }
 
   const supabase = await createClient();
@@ -58,6 +79,9 @@ export default async function AdminStudentDetailPage({
   ]);
 
   if (!student && !studentErr) notFound();
+  if (student && !canAccessDepartmentResource(ctx, student.department_id)) {
+    notFound();
+  }
   if (!student) {
     return (
       <div className="space-y-6">

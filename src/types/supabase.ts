@@ -1253,6 +1253,7 @@ export type Database = {
           meeting_url: string | null;
           start_time: string;
           end_time: string;
+          all_day?: boolean;
           capacity: number | null;
           registration_required: boolean;
           status: string;
@@ -1273,6 +1274,7 @@ export type Database = {
           meeting_url?: string | null;
           start_time: string;
           end_time: string;
+          all_day?: boolean;
           capacity?: number | null;
           registration_required?: boolean;
           status?: string;
@@ -1293,6 +1295,7 @@ export type Database = {
           meeting_url?: string | null;
           start_time?: string;
           end_time?: string;
+          all_day?: boolean;
           capacity?: number | null;
           registration_required?: boolean;
           status?: string;
@@ -1910,6 +1913,14 @@ export type Database = {
       current_student_id: {
         Args: Record<PropertyKey, never>;
         Returns: string | null;
+      };
+      current_assigned_department_id: {
+        Args: Record<PropertyKey, never>;
+        Returns: string | null;
+      };
+      is_department_rep_only: {
+        Args: Record<PropertyKey, never>;
+        Returns: boolean;
       };
       is_batch_owner: {
         Args: Record<PropertyKey, never>;

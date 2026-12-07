@@ -29,6 +29,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         roles: ctx.roles,
         permissions: Array.from(ctx.permissions),
         isAdminOrRep: ctx.isAdminOrRep,
+        assignedDepartment: ctx.assignedDepartment,
       }}
       unreadNotifications={count ?? 0}
     >

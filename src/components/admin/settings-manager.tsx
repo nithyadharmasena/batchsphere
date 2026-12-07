@@ -7,8 +7,11 @@ import { toast } from "sonner";
 import {
   AlertTriangle,
   Building2,
+  Check,
+  Eye,
   GraduationCap,
   Lock,
+  Palette,
   RefreshCw,
   RotateCcw,
   Save,
@@ -27,7 +30,14 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  DEFAULT_THEME_ID,
+  THEME_CATALOG,
+  THEME_IDS,
+  type ThemeId,
+} from "@/lib/themes/catalog";
 import {
   PORTAL_MODULE_KEYS,
   batchInfoSettingsSchema,
@@ -207,6 +217,44 @@ export function SettingsManager() {
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [conflictError, setConflictError] = React.useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = React.useState<Record<string, string>>({});
+  const [previewThemeId, setPreviewThemeId] = React.useState<ThemeId | null>(null);
+  const initialDomThemeRef = React.useRef<string | undefined>(undefined);
+
+  React.useEffect(() => {
+    if (typeof document !== "undefined" && initialDomThemeRef.current === undefined) {
+      initialDomThemeRef.current = document.documentElement.dataset.theme ?? "";
+    }
+    return () => {
+      if (typeof document !== "undefined" && initialDomThemeRef.current !== undefined) {
+        if (initialDomThemeRef.current) {
+          document.documentElement.dataset.theme = initialDomThemeRef.current;
+        } else {
+          delete document.documentElement.dataset.theme;
+        }
+      }
+    };
+  }, []);
+
+  React.useEffect(() => {
+    if (typeof document === "undefined") return;
+    if (previewThemeId) {
+      document.documentElement.dataset.theme = previewThemeId;
+      return;
+    }
+    const savedPalette = savedSettings?.batch_info.theme_palette;
+    const draftPalette = draftSettings?.batch_info.theme_palette;
+    if (draftPalette && savedPalette && draftPalette !== savedPalette) {
+      document.documentElement.dataset.theme = draftPalette;
+    } else if (savedPalette) {
+      document.documentElement.dataset.theme = savedPalette;
+    } else if (initialDomThemeRef.current) {
+      document.documentElement.dataset.theme = initialDomThemeRef.current;
+    }
+  }, [
+    previewThemeId,
+    draftSettings?.batch_info.theme_palette,
+    savedSettings?.batch_info.theme_palette,
+  ]);
 
   const loadSettings = React.useCallback(async () => {
     setLoading(true);
@@ -222,6 +270,7 @@ export function SettingsManager() {
       setSavedSettings(body.settings);
       setDraftSettings(structuredClone(body.settings));
       setDomainsInput(body.settings.registration_policy.allowed_email_domains.join(", "));
+      setPreviewThemeId(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load system settings.");
     } finally {
@@ -269,8 +318,14 @@ export function SettingsManager() {
     if (!savedSettings) return;
     setDraftSettings(structuredClone(savedSettings));
     setDomainsInput(savedSettings.registration_policy.allowed_email_domains.join(", "));
+    setPreviewThemeId(null);
     setFieldErrors({});
     setConflictError(null);
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.theme =
+        savedSettings.batch_info.theme_palette ??
+        (initialDomThemeRef.current || DEFAULT_THEME_ID);
+    }
     toast.info("Unsaved changes discarded.");
   };
 
@@ -360,7 +415,16 @@ export function SettingsManager() {
       setSavedSettings(updatedSaved);
       setDraftSettings(structuredClone(updatedSaved));
       setDomainsInput(updatedSaved.registration_policy.allowed_email_domains.join(", "));
+      setPreviewThemeId(null);
+      if (typeof document !== "undefined" && updatedSaved.batch_info.theme_palette) {
+        initialDomThemeRef.current = updatedSaved.batch_info.theme_palette;
+        document.documentElement.dataset.theme = updatedSaved.batch_info.theme_palette;
+      }
       toast.success("System settings saved.");
+      triggerSuccessFeedback({
+        title: "Settings Saved",
+        description: "System and theme configuration updated successfully.",
+      });
       router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save settings.");
@@ -446,6 +510,7 @@ export function SettingsManager() {
         </TabsList>
 
         <TabsContent value="general">
+        <div className="space-y-4">
         <Card>
           <CardHeader>
             <CardTitle className="text-base">General &amp; Batch Identity</CardTitle>
@@ -593,6 +658,261 @@ export function SettingsManager() {
             </div>
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Palette className="h-4 w-4 text-primary" aria-hidden="true" />
+                  Theme Management (7 Curated Palettes)
+                </CardTitle>
+                <CardDescription>
+                  Select the default platform theme palette with live preview, and control which
+                  themes are enabled globally or available to students in the Student Portal.
+                </CardDescription>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {previewThemeId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setPreviewThemeId(null)}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" /> Revert Preview
+                  </Button>
+                )}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setPreviewThemeId(null);
+                    setDraftSettings({
+                      ...draftSettings,
+                      batch_info: {
+                        ...draftSettings.batch_info,
+                        theme_palette: DEFAULT_THEME_ID,
+                        enabled_themes: [...THEME_IDS],
+                        student_enabled_themes: [...THEME_IDS],
+                      },
+                    });
+                  }}
+                >
+                  Enable All 7 Themes
+                </Button>
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {err("batch_info.theme_palette")}
+            {err("batch_info.enabled_themes")}
+            {err("batch_info.student_enabled_themes")}
+
+            {(() => {
+              const selectedPalette: ThemeId =
+                draftSettings.batch_info.theme_palette ?? DEFAULT_THEME_ID;
+              const enabledThemes: ThemeId[] =
+                draftSettings.batch_info.enabled_themes &&
+                draftSettings.batch_info.enabled_themes.length > 0
+                  ? draftSettings.batch_info.enabled_themes
+                  : [...THEME_IDS];
+              const studentEnabledThemes: ThemeId[] =
+                draftSettings.batch_info.student_enabled_themes ?? [...THEME_IDS];
+
+              const handleSelectDefaultPalette = (id: ThemeId) => {
+                const nextEnabled = enabledThemes.includes(id)
+                  ? enabledThemes
+                  : [...enabledThemes, id];
+                setPreviewThemeId(null);
+                setDraftSettings({
+                  ...draftSettings,
+                  batch_info: {
+                    ...draftSettings.batch_info,
+                    theme_palette: id,
+                    enabled_themes: nextEnabled,
+                  },
+                });
+              };
+
+              const handleToggleEnabled = (id: ThemeId, checked: boolean) => {
+                if (!checked && enabledThemes.length <= 1) {
+                  toast.error("At least one theme palette must remain enabled.");
+                  return;
+                }
+                const nextEnabled = checked
+                  ? Array.from(new Set([...enabledThemes, id]))
+                  : enabledThemes.filter((t) => t !== id);
+                const nextDefault =
+                  !checked && selectedPalette === id
+                    ? nextEnabled[0] ?? DEFAULT_THEME_ID
+                    : selectedPalette;
+                const nextStudent = checked
+                  ? studentEnabledThemes
+                  : studentEnabledThemes.filter((t) => t !== id);
+
+                setDraftSettings({
+                  ...draftSettings,
+                  batch_info: {
+                    ...draftSettings.batch_info,
+                    theme_palette: nextDefault,
+                    enabled_themes: nextEnabled,
+                    student_enabled_themes: nextStudent,
+                  },
+                });
+              };
+
+              const handleToggleStudentEnabled = (id: ThemeId, checked: boolean) => {
+                const nextEnabled =
+                  checked && !enabledThemes.includes(id)
+                    ? [...enabledThemes, id]
+                    : enabledThemes;
+                const nextStudent = checked
+                  ? Array.from(new Set([...studentEnabledThemes, id]))
+                  : studentEnabledThemes.filter((t) => t !== id);
+
+                setDraftSettings({
+                  ...draftSettings,
+                  batch_info: {
+                    ...draftSettings.batch_info,
+                    enabled_themes: nextEnabled,
+                    student_enabled_themes: nextStudent,
+                  },
+                });
+              };
+
+              return (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {THEME_CATALOG.map((theme) => {
+                    const isDefault = selectedPalette === theme.id;
+                    const isEnabled = enabledThemes.includes(theme.id);
+                    const isStudentEnabled =
+                      isEnabled && studentEnabledThemes.includes(theme.id);
+                    const isPreviewing = previewThemeId === theme.id;
+
+                    return (
+                      <div
+                        key={theme.id}
+                        className={`flex flex-col justify-between gap-3 rounded-lg border p-3.5 transition-all ${
+                          isDefault
+                            ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                            : isPreviewing
+                              ? "border-aurora-cyan bg-aurora-cyan/5"
+                              : "border-border/80 bg-card/60 hover:border-border"
+                        }`}
+                      >
+                        <div className="space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-sm font-semibold">{theme.name}</span>
+                                <Badge variant="outline" className="text-[10px] capitalize">
+                                  {theme.modeHint}
+                                </Badge>
+                              </div>
+                              <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+                                {theme.description}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div
+                            className="flex items-center gap-1.5 rounded-md border border-border/60 p-2"
+                            style={{ backgroundColor: theme.swatches.background }}
+                            aria-label={`${theme.name} color swatches`}
+                          >
+                            <span
+                              className="h-5 w-5 rounded-full border border-white/20"
+                              style={{ backgroundColor: theme.swatches.background }}
+                              title="Background"
+                            />
+                            <span
+                              className="h-5 w-5 rounded-full border border-white/20"
+                              style={{ backgroundColor: theme.swatches.surface }}
+                              title="Surface"
+                            />
+                            <span
+                              className="h-5 w-5 rounded-full border border-white/20"
+                              style={{ backgroundColor: theme.swatches.primary }}
+                              title="Primary"
+                            />
+                            <span
+                              className="h-5 w-5 rounded-full border border-white/20"
+                              style={{ backgroundColor: theme.swatches.accent }}
+                              title="Accent"
+                            />
+                            <span className="ml-auto text-[10px] font-mono text-white/80 mix-blend-difference">
+                              {theme.id}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2 border-t border-border/60 pt-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isDefault ? "default" : "outline"}
+                              className="h-7 flex-1 text-xs"
+                              onClick={() => handleSelectDefaultPalette(theme.id)}
+                            >
+                              {isDefault && (
+                                <Check className="h-3 w-3" aria-hidden="true" />
+                              )}
+                              {isDefault ? "Default Theme" : "Set Default"}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant={isPreviewing ? "secondary" : "ghost"}
+                              className="h-7 px-2.5 text-xs"
+                              onClick={() =>
+                                setPreviewThemeId(isPreviewing ? null : theme.id)
+                              }
+                            >
+                              <Eye className="h-3 w-3" aria-hidden="true" />
+                              {isPreviewing ? "Previewing" : "Preview"}
+                            </Button>
+                          </div>
+
+                          <div className="space-y-1.5 pt-1 text-xs">
+                            <label className="flex cursor-pointer items-center justify-between gap-2">
+                              <span className="text-muted-foreground">Enabled Globally</span>
+                              <input
+                                type="checkbox"
+                                checked={isEnabled}
+                                disabled={isEnabled && enabledThemes.length <= 1}
+                                onChange={(e) =>
+                                  handleToggleEnabled(theme.id, e.target.checked)
+                                }
+                                className="h-3.5 w-3.5 rounded border-input accent-primary"
+                              />
+                            </label>
+                            <label className="flex cursor-pointer items-center justify-between gap-2">
+                              <span className="text-muted-foreground">
+                                Student Portal Access
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={isStudentEnabled}
+                                onChange={(e) =>
+                                  handleToggleStudentEnabled(theme.id, e.target.checked)
+                                }
+                                className="h-3.5 w-3.5 rounded border-input accent-primary"
+                              />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+          </CardContent>
+        </Card>
+        </div>
         </TabsContent>
 
         <TabsContent value="portal">

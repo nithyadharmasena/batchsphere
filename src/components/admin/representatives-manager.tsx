@@ -14,6 +14,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import { formatRoleLabel } from "@/lib/auth/role-labels";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -42,8 +43,17 @@ interface PermissionItem {
   description: string;
 }
 
+interface DepartmentItem {
+  id: string;
+  code: string;
+  name: string;
+  is_active?: boolean;
+}
+
 interface AssignmentItem {
   id: string;
+  department_id?: string | null;
+  department?: { id: string; code: string; name: string } | null;
   profile: { id: string; full_name: string; email: string } | null;
   role: { id: string; slug: string; name: string } | null;
 }
@@ -54,6 +64,7 @@ interface Props {
   profiles: Array<{ id: string; full_name: string; email: string }>;
   roles: RoleItem[];
   assignments: AssignmentItem[];
+  departments?: DepartmentItem[];
   permissions?: PermissionItem[];
   rolePermissions?: Array<{ role_id: string; permission_id: string }>;
 }
@@ -74,6 +85,7 @@ export function RepresentativesManager({
   profiles,
   roles,
   assignments,
+  departments = [],
   permissions = [],
   rolePermissions = [],
 }: Props) {
@@ -92,6 +104,16 @@ export function RepresentativesManager({
   const defaultRoleId = assignableRoles[0]?.id ?? roles[0]?.id ?? "";
   const [profileId, setProfileId] = React.useState(defaultProfileId);
   const [roleId, setRoleId] = React.useState(defaultRoleId);
+  const activeDepartments = React.useMemo(
+    () => departments.filter((d) => d.is_active !== false),
+    [departments]
+  );
+  const [departmentId, setDepartmentId] = React.useState("");
+  const selectedRole = React.useMemo(
+    () => roles.find((r) => r.id === roleId) ?? null,
+    [roles, roleId]
+  );
+  const requiresDepartment = selectedRole?.slug === "department_representative";
   const [submitting, setSubmitting] = React.useState(false);
   const [busyAssignmentId, setBusyAssignmentId] = React.useState<string | null>(null);
   const [confirmRevokeTarget, setConfirmRevokeTarget] = React.useState<AssignmentItem | null>(null);
@@ -159,12 +181,20 @@ export function RepresentativesManager({
   const assignRole = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting || !profileId || !roleId) return;
+    if (requiresDepartment && !departmentId) {
+      toast.error("Select a department for the Department Representative assignment.");
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await fetch("/api/admin/representatives", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ profile_id: profileId, role_id: roleId }),
+        body: JSON.stringify({
+          profile_id: profileId,
+          role_id: roleId,
+          department_id: departmentId || null,
+        }),
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
@@ -172,8 +202,13 @@ export function RepresentativesManager({
         return;
       }
       toast.success("Role assigned");
+      triggerSuccessFeedback({
+        title: "Role Assigned",
+        description: "The representative role assignment was saved.",
+      });
       setProfileId(defaultProfileId);
       setRoleId(defaultRoleId);
+      setDepartmentId("");
       router.refresh();
     } catch {
       toast.error("Network error while assigning role");
@@ -197,6 +232,10 @@ export function RepresentativesManager({
         return;
       }
       toast.success("Role revoked");
+      triggerSuccessFeedback({
+        title: "Role Revoked",
+        description: "The role assignment was removed.",
+      });
       setConfirmRevokeTarget(null);
       router.refresh();
     } catch {
@@ -228,6 +267,10 @@ export function RepresentativesManager({
       toast.success(
         currentlyEnabled ? "Permission removed from role" : "Permission assigned to role"
       );
+      triggerSuccessFeedback({
+        title: currentlyEnabled ? "Permission Removed" : "Permission Granted",
+        description: "The role permission matrix was updated.",
+      });
       router.refresh();
     } catch {
       toast.error("Network error while updating role permission");
@@ -271,6 +314,10 @@ export function RepresentativesManager({
         return;
       }
       toast.success("Custom role created");
+      triggerSuccessFeedback({
+        title: "Custom Role Created",
+        description: `${newName.trim()} is now available for assignment.`,
+      });
       setCreateOpen(false);
       if (body.data?.id) {
         setSelectedPermRoleId(body.data.id);
@@ -316,6 +363,10 @@ export function RepresentativesManager({
         return;
       }
       toast.success("Role updated");
+      triggerSuccessFeedback({
+        title: "Role Updated",
+        description: "The role details were saved.",
+      });
       setEditTarget(null);
       router.refresh();
     } catch {
@@ -340,6 +391,10 @@ export function RepresentativesManager({
         return;
       }
       toast.success("Custom role deleted");
+      triggerSuccessFeedback({
+        title: "Custom Role Deleted",
+        description: "The custom role was permanently removed.",
+      });
       setDeleteTarget(null);
       router.refresh();
     } catch {
@@ -391,7 +446,10 @@ export function RepresentativesManager({
             <select
               aria-label="Select role to assign"
               value={roleId}
-              onChange={(e) => setRoleId(e.target.value)}
+              onChange={(e) => {
+                setRoleId(e.target.value);
+                setDepartmentId("");
+              }}
               className="h-9 w-full min-w-[200px] rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm sm:w-auto aurora-ring"
             >
               {assignableRoles.map((r) => (
@@ -400,7 +458,26 @@ export function RepresentativesManager({
                 </option>
               ))}
             </select>
-            <Button type="submit" disabled={submitting || !profileId || !roleId}>
+            {requiresDepartment && (
+              <select
+                aria-label="Select department for Department Representative"
+                required
+                value={departmentId}
+                onChange={(e) => setDepartmentId(e.target.value)}
+                className="h-9 w-full min-w-[220px] rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm sm:w-auto aurora-ring"
+              >
+                <option value="">Select department (required)</option>
+                {activeDepartments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.code} — {d.name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <Button
+              type="submit"
+              disabled={submitting || !profileId || !roleId || (requiresDepartment && !departmentId)}
+            >
               <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />{" "}
               {submitting ? "Assigning..." : "Assign Role"}
             </Button>
@@ -423,7 +500,10 @@ export function RepresentativesManager({
           {repAssignments.map((a) => {
             const formattedRole = a.role ? formatRoleLabel(a.role.slug, a.role.name) : "Role";
             const isOwnerRow = a.role?.slug === "batch_owner";
-            const canRevoke = !isOwnerRow || isBatchOwner;
+            const canRevoke = !isOwnerRow;
+            const assignedDept =
+              a.department ??
+              (a.department_id ? departments.find((d) => d.id === a.department_id) ?? null : null);
 
             return (
               <Card key={a.id} className="glass-surface">
@@ -442,9 +522,14 @@ export function RepresentativesManager({
                       >
                         {formattedRole}
                       </Badge>
+                      {assignedDept && (
+                        <Badge variant="outline">
+                          {assignedDept.code} — {assignedDept.name}
+                        </Badge>
+                      )}
                     </div>
                   </div>
-                  {canRevoke && (
+                  {canRevoke ? (
                     <Button
                       type="button"
                       variant="ghost"
@@ -455,6 +540,10 @@ export function RepresentativesManager({
                     >
                       <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     </Button>
+                  ) : (
+                    <Badge variant="outline" className="shrink-0 gap-1 text-[10px]">
+                      <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Protected
+                    </Badge>
                   )}
                 </CardContent>
               </Card>

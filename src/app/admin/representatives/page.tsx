@@ -11,6 +11,7 @@ export default async function AdminRepresentativesPage() {
     { data: profiles, error: profilesErr },
     { data: roles, error: rolesErr },
     { data: assignments, error: assignmentsErr },
+    { data: departments, error: departmentsErr },
     { data: permissions, error: permsErr },
     { data: rolePermissions, error: rolePermsErr },
   ] = await Promise.all([
@@ -22,9 +23,10 @@ export default async function AdminRepresentativesPage() {
     supabase
       .from("user_roles")
       .select(
-        "id, profile:profiles!user_roles_profile_id_fkey(id, full_name, email), role:roles(id, slug, name)"
+        "id, department_id, department:departments(id, code, name), profile:profiles!user_roles_profile_id_fkey(id, full_name, email), role:roles(id, slug, name, hierarchy_level)"
       )
       .limit(500),
+    supabase.from("departments").select("id, code, name, is_active").order("code"),
     isBatchOwner
       ? supabase.from("permissions").select("id, key, module, description").order("module")
       : Promise.resolve({ data: [], error: null }),
@@ -33,7 +35,9 @@ export default async function AdminRepresentativesPage() {
       : Promise.resolve({ data: [], error: null }),
   ]);
 
-  const hasError = Boolean(profilesErr || rolesErr || assignmentsErr || permsErr || rolePermsErr);
+  const hasError = Boolean(
+    profilesErr || rolesErr || assignmentsErr || departmentsErr || permsErr || rolePermsErr
+  );
 
   return (
     <div className="space-y-6">
@@ -59,6 +63,7 @@ export default async function AdminRepresentativesPage() {
         profiles={profiles ?? []}
         roles={roles ?? []}
         assignments={assignments ?? []}
+        departments={departments ?? []}
         permissions={permissions ?? []}
         rolePermissions={rolePermissions ?? []}
       />

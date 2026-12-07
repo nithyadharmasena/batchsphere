@@ -127,15 +127,16 @@ export function StudentLoginForm({
       {/* Subtle Midnight Aurora ambient backdrop glow */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        className="aurora-entrance-glow pointer-events-none absolute inset-0 -z-10 overflow-hidden"
       >
-        <div className="absolute left-1/2 top-1/4 h-72 w-72 -translate-x-1/2 rounded-full bg-aurora-violet/10 blur-3xl" />
-        <div className="absolute bottom-1/4 right-1/4 h-64 w-64 rounded-full bg-aurora-cyan/10 blur-3xl" />
+        <div className="absolute left-1/2 top-1/4 h-80 w-80 -translate-x-1/2 rounded-full bg-aurora-violet/12 blur-3xl" />
+        <div className="absolute bottom-1/4 right-1/4 h-72 w-72 rounded-full bg-aurora-cyan/10 blur-3xl" />
+        <div className="absolute left-1/4 bottom-1/3 h-56 w-56 rounded-full bg-aurora-blue/10 blur-3xl" />
       </div>
 
       <div className="w-full max-w-md space-y-6">
         {/* Brand Entrance Stage */}
-        <div className="aurora-logo-rise flex flex-col items-center text-center space-y-3">
+        <div className="aurora-logo-rise aurora-entrance-logo flex flex-col items-center text-center space-y-3">
           {safeLogoUrl && !logoError ? (
             <div className="relative h-14 w-14 overflow-hidden rounded-2xl border border-aurora-violet/30 bg-card/80 shadow-elevated">
               <Image
@@ -164,7 +165,7 @@ export function StudentLoginForm({
         </div>
 
         {/* 3-Field Student Login Card */}
-        <Card className="glass-surface aurora-fade-up aurora-delay-1 relative overflow-hidden border">
+        <Card className="glass-surface aurora-fade-up aurora-entrance-card relative overflow-hidden border">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-aurora-cyan/60 to-transparent"

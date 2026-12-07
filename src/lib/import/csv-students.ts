@@ -147,6 +147,7 @@ export interface ImportRowUpdate {
     | "email"
     | "index_number";
   matchKey: string;
+  statusProvided?: boolean;
 }
 
 export interface ImportRowWarning {
@@ -582,6 +583,7 @@ export function validateStudentImportRows(
           row: parsed.data,
           matchedBy: matchedDbBy,
           matchKey,
+          statusProvided: rawStatus !== "",
         });
         return;
       }

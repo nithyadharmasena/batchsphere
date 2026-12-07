@@ -4,6 +4,10 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import {
+  canAccessDepartmentResource,
+  enforceDepartmentScope,
+} from "@/lib/auth/department-scope";
+import {
   applyColumnMapping,
   isCanonicalStudentField,
   normalizeNicValue,
@@ -52,12 +56,37 @@ function chunkArray<T>(items: T[], size: number): T[][] {
 
 type StudentRowSnapshot = Database["public"]["Tables"]["students"]["Row"];
 
+function hasNonEmptyIncoming(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  if (typeof value === "string") return value.trim().length > 0;
+  if (typeof value === "number") return Number.isFinite(value);
+  return true;
+}
+
+function addStudentMatch(
+  map: Map<string, StudentRowSnapshot[]>,
+  key: string,
+  row: StudentRowSnapshot
+) {
+  const list = map.get(key) ?? [];
+  if (!list.some((item) => item.id === row.id)) {
+    list.push(row);
+    map.set(key, list);
+  }
+}
+
 function buildInsertPayload(
   r: StudentImportRow,
-  deptByCode: Map<string, string>
+  deptByCode: Map<string, string>,
+  forcedDepartmentId?: string | null
 ): Database["public"]["Tables"]["students"]["Insert"] {
   const verificationStatus: VerificationStatus =
     r.status === "active" ? "verified" : "pending";
+  const resolvedDeptId = forcedDepartmentId
+    ? forcedDepartmentId
+    : r.department_code
+      ? deptByCode.get(r.department_code) ?? null
+      : null;
   return {
     registration_number: r.registration_number,
     student_id: r.student_id ?? null,
@@ -78,7 +107,7 @@ function buildInsertPayload(
     address: r.address ?? null,
     guardian_name: r.guardian_name ?? null,
     guardian_phone: r.guardian_phone ?? null,
-    department_id: r.department_code ? deptByCode.get(r.department_code) ?? null : null,
+    department_id: resolvedDeptId,
     status: r.status,
     verification_status: verificationStatus,
     custom_fields: (r.custom_fields ?? {}) as Record<string, Json>,
@@ -89,58 +118,68 @@ function buildUpdatePayload(
   r: StudentImportRow,
   existing: StudentRowSnapshot,
   deptByCode: Map<string, string>,
-  mappedCanonicalFields: Set<string> | null
+  mappedCanonicalFields: Set<string> | null,
+  options: { statusProvided?: boolean; isDepartmentScoped?: boolean } = {}
 ): Database["public"]["Tables"]["students"]["Update"] {
+  // Empty CSV cells ("" / null / undefined) MUST NEVER overwrite existing non-empty student data.
   const shouldSet = (field: string, value: unknown) =>
-    mappedCanonicalFields ? mappedCanonicalFields.has(field) : value !== null && value !== undefined;
+    hasNonEmptyIncoming(value) &&
+    (mappedCanonicalFields ? mappedCanonicalFields.has(field) : true);
 
   const update: Database["public"]["Tables"]["students"]["Update"] = {};
 
-  if (shouldSet("student_id", r.student_id)) update.student_id = r.student_id ?? null;
-  if (shouldSet("index_number", r.index_number)) update.index_number = r.index_number ?? null;
+  if (shouldSet("student_id", r.student_id)) update.student_id = r.student_id!;
+  if (shouldSet("index_number", r.index_number)) update.index_number = r.index_number!;
   if (shouldSet("name_with_initials", r.name_with_initials)) {
-    update.name_with_initials = r.name_with_initials ?? null;
+    update.name_with_initials = r.name_with_initials!;
   }
   if (r.full_name && shouldSet("full_name", r.full_name)) {
     update.full_name = r.full_name;
   }
-  if (shouldSet("good_name", r.good_name)) update.good_name = r.good_name ?? null;
-  if (shouldSet("nic", r.nic_normalized)) update.nic_normalized = r.nic_normalized ?? null;
+  if (shouldSet("good_name", r.good_name)) update.good_name = r.good_name!;
+  if (shouldSet("nic", r.nic_normalized)) update.nic_normalized = r.nic_normalized!;
   if (shouldSet("date_of_birth", r.date_of_birth)) {
-    update.date_of_birth = r.date_of_birth ?? null;
+    update.date_of_birth = r.date_of_birth!;
   }
-  if (shouldSet("gender", r.gender)) update.gender = r.gender ?? null;
-  if (shouldSet("department_code", r.department_code)) {
-    update.department_id = r.department_code
-      ? deptByCode.get(r.department_code) ?? null
-      : null;
+  if (shouldSet("gender", r.gender)) update.gender = r.gender!;
+  if (!options.isDepartmentScoped && shouldSet("department_code", r.department_code)) {
+    const deptId = r.department_code ? deptByCode.get(r.department_code) : undefined;
+    if (deptId) {
+      update.department_id = deptId;
+    }
   }
-  if (shouldSet("district", r.district)) update.district = r.district ?? null;
-  if (shouldSet("school", r.school)) update.school = r.school ?? null;
-  if (shouldSet("z_score", r.z_score)) update.z_score = r.z_score ?? null;
-  if (shouldSet("phone", r.phone)) update.phone = r.phone ?? null;
-  if (shouldSet("whatsapp", r.whatsapp)) update.whatsapp = r.whatsapp ?? null;
+  if (shouldSet("district", r.district)) update.district = r.district!;
+  if (shouldSet("school", r.school)) update.school = r.school!;
+  if (shouldSet("z_score", r.z_score)) update.z_score = r.z_score!;
+  if (shouldSet("phone", r.phone)) update.phone = r.phone!;
+  if (shouldSet("whatsapp", r.whatsapp)) update.whatsapp = r.whatsapp!;
   if (shouldSet("email", r.email) && r.email !== null) update.email = r.email;
   if (shouldSet("personal_email", r.personal_email)) {
-    update.personal_email = r.personal_email ?? null;
+    update.personal_email = r.personal_email!;
   }
-  if (shouldSet("address", r.address)) update.address = r.address ?? null;
+  if (shouldSet("address", r.address)) update.address = r.address!;
   if (shouldSet("guardian_name", r.guardian_name)) {
-    update.guardian_name = r.guardian_name ?? null;
+    update.guardian_name = r.guardian_name!;
   }
   if (shouldSet("guardian_phone", r.guardian_phone)) {
-    update.guardian_phone = r.guardian_phone ?? null;
+    update.guardian_phone = r.guardian_phone!;
   }
-  if (mappedCanonicalFields?.has("status")) {
+  if (options.statusProvided && shouldSet("status", r.status)) {
     update.status = r.status;
   }
 
-  // Safely merge custom_fields without wiping unmapped custom keys
+  // Safely merge ONLY non-empty incoming custom_fields keys without wiping existing keys
   const incomingCustom = r.custom_fields ?? {};
-  if (Object.keys(incomingCustom).length > 0) {
+  const nonEmptyCustom: Record<string, Json> = {};
+  for (const [key, val] of Object.entries(incomingCustom)) {
+    if (hasNonEmptyIncoming(val)) {
+      nonEmptyCustom[key] = val as Json;
+    }
+  }
+  if (Object.keys(nonEmptyCustom).length > 0) {
     update.custom_fields = {
       ...(existing.custom_fields ?? {}),
-      ...(incomingCustom as Record<string, Json>),
+      ...nonEmptyCustom,
     };
   }
 
@@ -154,6 +193,15 @@ export async function POST(request: Request) {
   }
   if (!hasPermission(ctx, "students.import_export")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (ctx.isDepartmentScoped && !ctx.assignedDepartmentId) {
+    return NextResponse.json(
+      {
+        error:
+          "No department is assigned to your Department Representative account. Contact a Super Admin.",
+      },
+      { status: 403 }
+    );
   }
 
   const rateLimit = checkRateLimit(`students-import:${ctx.userId}:${getClientIp(request)}`, {
@@ -289,11 +337,11 @@ export async function POST(request: Request) {
   const existingEmails = new Set<string>();
   const existingIndexes = new Set<string>();
 
-  const byReg = new Map<string, StudentRowSnapshot>();
-  const byStudentId = new Map<string, StudentRowSnapshot>();
-  const byNic = new Map<string, StudentRowSnapshot>();
-  const byEmail = new Map<string, StudentRowSnapshot>();
-  const byIndex = new Map<string, StudentRowSnapshot>();
+  const byReg = new Map<string, StudentRowSnapshot[]>();
+  const byStudentId = new Map<string, StudentRowSnapshot[]>();
+  const byNic = new Map<string, StudentRowSnapshot[]>();
+  const byEmail = new Map<string, StudentRowSnapshot[]>();
+  const byIndex = new Map<string, StudentRowSnapshot[]>();
 
   const regChunks = chunkArray(Array.from(regCandidates), IN_CHUNK_SIZE);
   const studentIdChunks = chunkArray(Array.from(studentIdCandidates), IN_CHUNK_SIZE);
@@ -301,7 +349,9 @@ export async function POST(request: Request) {
   const emailChunks = chunkArray(Array.from(emailCandidates), IN_CHUNK_SIZE);
   const indexChunks = chunkArray(Array.from(indexCandidates), IN_CHUNK_SIZE);
 
-  const selectCols = confirmOverwrite ? "*" : "id, registration_number, student_id, nic_normalized, email, index_number";
+  const selectCols = confirmOverwrite
+    ? "*"
+    : "id, registration_number, student_id, nic_normalized, email, index_number, department_id";
 
   const lookupResults = await Promise.all([
     ...regChunks.map((chunk) =>
@@ -336,29 +386,29 @@ export async function POST(request: Request) {
       if (row.registration_number) {
         const key = row.registration_number.trim().toUpperCase();
         existingRegs.add(key);
-        byReg.set(key, row);
+        addStudentMatch(byReg, key, row);
       }
       if (row.student_id) {
         const key = row.student_id.trim().toUpperCase();
         existingStudentIds.add(key);
-        byStudentId.set(key, row);
+        addStudentMatch(byStudentId, key, row);
       }
       if (row.nic_normalized) {
         const key = normalizeNicValue(row.nic_normalized);
         if (key) {
           existingNics.add(key);
-          byNic.set(key, row);
+          addStudentMatch(byNic, key, row);
         }
       }
       if (row.email) {
         const key = row.email.trim().toLowerCase();
         existingEmails.add(key);
-        byEmail.set(key, row);
+        addStudentMatch(byEmail, key, row);
       }
       if (row.index_number) {
         const key = row.index_number.trim().toLowerCase();
         existingIndexes.add(key);
-        byIndex.set(key, row);
+        addStudentMatch(byIndex, key, row);
       }
     }
   }
@@ -383,7 +433,85 @@ export async function POST(request: Request) {
     }
   );
 
-  // Verify no cross-record conflicts on confirmed overwrites
+  // Enforce department scope for new inserts
+  const scopedValidRows: StudentImportRow[] = [];
+  const regToRowNumber = new Map<string, number>();
+  rows.forEach((wr, idx) => {
+    const reg = String(
+      wr.registration_number ?? wr.reg_no ?? wr.RegistrationNumber ?? ""
+    )
+      .trim()
+      .toUpperCase();
+    if (reg && !regToRowNumber.has(reg)) {
+      regToRowNumber.set(reg, idx + 2);
+    }
+  });
+
+  for (const r of validation.validRows) {
+    const requestedDeptId = r.department_code
+      ? deptByCode.get(r.department_code) ?? null
+      : null;
+    const scopeCheck = enforceDepartmentScope(ctx, requestedDeptId);
+    if (!scopeCheck.ok) {
+      validation.errors.push({
+        rowNumber: regToRowNumber.get(r.registration_number) ?? 2,
+        message: scopeCheck.error,
+      });
+      continue;
+    }
+    scopedValidRows.push(r);
+  }
+  validation.validRows = scopedValidRows;
+
+  const collectMatchedStudents = (params: {
+    registration_number: string;
+    student_id?: string | null;
+    nic_normalized?: string | null;
+    email?: string | null;
+    index_number?: string | null;
+  }) => {
+    const matched = new Map<string, StudentRowSnapshot>();
+    const collect = (list: StudentRowSnapshot[] | undefined) => {
+      for (const m of list ?? []) {
+        matched.set(m.id, m);
+      }
+    };
+    collect(byReg.get(params.registration_number.toUpperCase()));
+    if (params.student_id) collect(byStudentId.get(params.student_id.toUpperCase()));
+    if (params.nic_normalized) collect(byNic.get(params.nic_normalized));
+    if (params.email) collect(byEmail.get(params.email.toLowerCase()));
+    if (params.index_number) collect(byIndex.get(params.index_number.toLowerCase()));
+    return matched;
+  };
+
+  // Detect conflicting cross-student matches even when confirmOverwrite is false
+  if (!confirmOverwrite && validation.duplicates.length > 0) {
+    const remainingDuplicates: typeof validation.duplicates = [];
+    for (const dup of validation.duplicates) {
+      if (dup.inFile) {
+        remainingDuplicates.push(dup);
+        continue;
+      }
+      const matched = collectMatchedStudents({
+        registration_number: dup.registration_number,
+        student_id: dup.student_id,
+        nic_normalized: dup.nic_normalized,
+        email: dup.email,
+        index_number: dup.index_number,
+      });
+      if (matched.size > 1) {
+        validation.errors.push({
+          rowNumber: dup.rowNumber,
+          message: "Identifier conflict: columns match multiple different existing student records.",
+        });
+      } else {
+        remainingDuplicates.push(dup);
+      }
+    }
+    validation.duplicates = remainingDuplicates;
+  }
+
+  // Verify no cross-record conflicts or cross-department writes on confirmed overwrites
   const updateTasks: Array<{
     rowNumber: number;
     existing: StudentRowSnapshot;
@@ -392,25 +520,7 @@ export async function POST(request: Request) {
 
   for (const upd of validation.updates) {
     const r = upd.row;
-    const matched = new Map<string, StudentRowSnapshot>();
-    const regMatch = byReg.get(r.registration_number.toUpperCase());
-    if (regMatch) matched.set(regMatch.id, regMatch);
-    if (r.student_id) {
-      const m = byStudentId.get(r.student_id.toUpperCase());
-      if (m) matched.set(m.id, m);
-    }
-    if (r.nic_normalized) {
-      const m = byNic.get(r.nic_normalized);
-      if (m) matched.set(m.id, m);
-    }
-    if (r.email) {
-      const m = byEmail.get(r.email.toLowerCase());
-      if (m) matched.set(m.id, m);
-    }
-    if (r.index_number) {
-      const m = byIndex.get(r.index_number.toLowerCase());
-      if (m) matched.set(m.id, m);
-    }
+    const matched = collectMatchedStudents(r);
 
     if (matched.size !== 1) {
       validation.errors.push({
@@ -421,11 +531,37 @@ export async function POST(request: Request) {
     }
 
     const existing = Array.from(matched.values())[0];
+
+    if (ctx.isDepartmentScoped) {
+      const requestedDeptId = r.department_code
+        ? deptByCode.get(r.department_code) ?? null
+        : null;
+      const scopeCheck = enforceDepartmentScope(ctx, requestedDeptId);
+      if (!scopeCheck.ok) {
+        validation.errors.push({
+          rowNumber: upd.rowNumber,
+          message: scopeCheck.error,
+        });
+        continue;
+      }
+      if (!canAccessDepartmentResource(ctx, existing.department_id)) {
+        validation.errors.push({
+          rowNumber: upd.rowNumber,
+          message: "Department Representatives cannot update students outside their assigned department.",
+        });
+        continue;
+      }
+    }
+
     const updatePayload = buildUpdatePayload(
       r,
       existing,
       deptByCode,
-      mappedCanonicalFields
+      mappedCanonicalFields,
+      {
+        statusProvided: upd.statusProvided,
+        isDepartmentScoped: Boolean(ctx.isDepartmentScoped),
+      }
     );
     if (Object.keys(updatePayload).length > 0) {
       updateTasks.push({ rowNumber: upd.rowNumber, existing, updatePayload });
@@ -547,10 +683,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: clientMessage }, { status });
   }
 
-  // 1. Insert new student records in chunks with rollback tracking
+  // 1. Insert new student records in chunks with rollback tracking.
+  // Non-destructive guarantee: bulk import ONLY adds or updates matched rows and NEVER deletes existing students.
   if (validation.validRows.length > 0) {
+    const forcedDeptId = ctx.isDepartmentScoped ? ctx.assignedDepartmentId : null;
     const insertPayload = validation.validRows.map((r) =>
-      buildInsertPayload(r, deptByCode)
+      buildInsertPayload(r, deptByCode, forcedDeptId)
     );
 
     for (const chunk of chunkArray(insertPayload, IN_CHUNK_SIZE)) {
@@ -645,5 +783,6 @@ export async function POST(request: Request) {
     errors: validation.errors,
     warnings: validation.warnings,
     status: "completed",
+    nonDestructive: true,
   });
 }

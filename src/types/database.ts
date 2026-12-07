@@ -1,3 +1,7 @@
+import type { ThemeId } from "@/lib/themes/catalog";
+
+export type { ThemeId } from "@/lib/themes/catalog";
+
 export type RoleSlug =
   | "batch_owner"
   | "main_representative"
@@ -209,6 +213,9 @@ export interface BatchInfoSettings {
   tagline: string;
   logo_url?: string | null;
   default_theme?: "light" | "dark" | "system";
+  theme_palette?: ThemeId;
+  enabled_themes?: ThemeId[];
+  student_enabled_themes?: ThemeId[];
 }
 
 export interface RegistrationPolicySettings {

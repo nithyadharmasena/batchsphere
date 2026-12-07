@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bell,
+  Building2,
   Calendar as CalendarIcon,
   ChevronLeft,
   ChevronRight,
@@ -15,7 +16,9 @@ import {
   MapPin,
   Pencil,
   Plus,
+  Search,
   UserCheck,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
@@ -31,6 +34,7 @@ import {
   getWeekDateKeys,
   zonedDateTimeInputToIso,
   type CalendarItem,
+  type DepartmentOption,
   type DocumentAttachmentOption,
   type EventStatusValue,
   type EventTypeValue,
@@ -41,28 +45,96 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import { cn } from "@/lib/utils";
 
 type CalendarView = "month" | "week" | "day" | "agenda";
+type StatusPillFilter = "all" | "overdue" | "due_soon" | "upcoming" | "past";
+
+const CATEGORY_STYLES: Record<
+  string,
+  { label: string; dot: string; pill: string }
+> = {
+  meeting: {
+    label: "Meeting",
+    dot: "bg-sky-500",
+    pill: "bg-sky-500/15 text-sky-700 dark:text-sky-300 hover:bg-sky-500/25",
+  },
+  deadline: {
+    label: "Deadline",
+    dot: "bg-rose-500",
+    pill: "bg-rose-500/15 text-rose-700 dark:text-rose-300 hover:bg-rose-500/25",
+  },
+  exam: {
+    label: "Exam",
+    dot: "bg-violet-500",
+    pill: "bg-violet-500/15 text-violet-700 dark:text-violet-300 hover:bg-violet-500/25",
+  },
+  workshop: {
+    label: "Workshop",
+    dot: "bg-emerald-500",
+    pill: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25",
+  },
+  seminar: {
+    label: "Seminar",
+    dot: "bg-amber-500",
+    pill: "bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25",
+  },
+  social: {
+    label: "Social",
+    dot: "bg-pink-500",
+    pill: "bg-pink-500/15 text-pink-700 dark:text-pink-300 hover:bg-pink-500/25",
+  },
+  survey: {
+    label: "Survey Closing",
+    dot: "bg-cyan-500",
+    pill: "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 hover:bg-cyan-500/25",
+  },
+  announcement: {
+    label: "Notice Expiry",
+    dot: "bg-indigo-500",
+    pill: "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/25",
+  },
+  task: {
+    label: "Task Due",
+    dot: "bg-orange-500",
+    pill: "bg-orange-500/15 text-orange-700 dark:text-orange-300 hover:bg-orange-500/25",
+  },
+};
+
+function getCategoryStyle(category: string) {
+  return (
+    CATEGORY_STYLES[category] ?? {
+      label: category,
+      dot: "bg-primary",
+      pill: "bg-primary/10 text-primary hover:bg-primary/20",
+    }
+  );
+}
 
 interface Props {
-  userId: string;
+  userId?: string;
   timeZone: string;
   canManageEvents: boolean;
   canSendNotifications: boolean;
   items: CalendarItem[];
   representatives: RepresentativeOption[];
   documents: DocumentAttachmentOption[];
+  departments?: DepartmentOption[];
+  isDepartmentScoped?: boolean;
+  assignedDepartment?: DepartmentOption | null;
 }
 
 export function CoordinationCalendarClient({
-  userId,
   timeZone,
   canManageEvents,
   canSendNotifications,
   items,
   representatives,
   documents,
+  departments = [],
+  isDepartmentScoped = false,
+  assignedDepartment = null,
 }: Props) {
   const router = useRouter();
   const todayKey = getDateKeyInTimeZone(new Date(), timeZone);
@@ -70,11 +142,11 @@ export function CoordinationCalendarClient({
   const [cursorDateKey, setCursorDateKey] = React.useState<string>(() =>
     getDateKeyInTimeZone(new Date(), timeZone)
   );
+  const [searchQuery, setSearchQuery] = React.useState<string>("");
   const [categoryFilter, setCategoryFilter] = React.useState<string>("all");
   const [repFilter, setRepFilter] = React.useState<string>("all");
-  const [statusPill, setStatusPill] = React.useState<"all" | "overdue" | "due_soon" | "upcoming">(
-    "all"
-  );
+  const [departmentFilter, setDepartmentFilter] = React.useState<string>("all");
+  const [statusPill, setStatusPill] = React.useState<StatusPillFilter>("all");
 
   const [selectedItem, setSelectedItem] = React.useState<CalendarItem | null>(null);
   const [notifiedKeys, setNotifiedKeys] = React.useState<Set<string>>(() => new Set());
@@ -86,6 +158,8 @@ export function CoordinationCalendarClient({
   const [description, setDescription] = React.useState("");
   const [eventType, setEventType] = React.useState<EventTypeValue>("meeting");
   const [status, setStatus] = React.useState<EventStatusValue>("upcoming");
+  const [allDay, setAllDay] = React.useState(false);
+  const [targetDepartmentId, setTargetDepartmentId] = React.useState("");
   const [location, setLocation] = React.useState("");
   const [meetingUrl, setMeetingUrl] = React.useState("");
   const [startTime, setStartTime] = React.useState("");
@@ -99,16 +173,48 @@ export function CoordinationCalendarClient({
     [representatives]
   );
 
+  const [nowMs] = React.useState(() => Date.now());
+
+  const isItemPast = React.useCallback(
+    (item: CalendarItem) => {
+      const targetMs = new Date(item.endAt || item.startAt).getTime();
+      return Number.isFinite(targetMs) && targetMs < nowMs;
+    },
+    [nowMs]
+  );
+
   const filteredItems = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
       if (categoryFilter !== "all" && item.category !== categoryFilter) return false;
       if (repFilter !== "all" && item.responsibleRepId !== repFilter) return false;
+      if (!isDepartmentScoped && departmentFilter !== "all") {
+        if (departmentFilter === "__batch__") {
+          if (item.targetDepartmentId !== null) return false;
+        } else if (item.targetDepartmentId !== departmentFilter) {
+          return false;
+        }
+      }
       if (statusPill === "overdue" && !item.isOverdue) return false;
       if (statusPill === "due_soon" && !item.isDueSoon) return false;
       if (statusPill === "upcoming" && !item.isUpcoming) return false;
+      if (statusPill === "past" && !isItemPast(item)) return false;
+      if (q) {
+        const hay = `${item.title} ${item.description} ${item.venue ?? ""} ${item.targetDepartmentCode ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
-  }, [items, categoryFilter, repFilter, statusPill]);
+  }, [
+    items,
+    searchQuery,
+    categoryFilter,
+    repFilter,
+    departmentFilter,
+    isDepartmentScoped,
+    statusPill,
+    isItemPast,
+  ]);
 
   const itemsByDateKey = React.useMemo(() => {
     const map = new Map<string, CalendarItem[]>();
@@ -123,6 +229,8 @@ export function CoordinationCalendarClient({
 
   const overdueCount = React.useMemo(() => items.filter((i) => i.isOverdue).length, [items]);
   const dueSoonCount = React.useMemo(() => items.filter((i) => i.isDueSoon).length, [items]);
+  const upcomingCount = React.useMemo(() => items.filter((i) => i.isUpcoming).length, [items]);
+  const pastCount = React.useMemo(() => items.filter((i) => isItemPast(i)).length, [items, isItemPast]);
 
   const navigatePrev = () => {
     if (view === "month") setCursorDateKey((k) => addMonthsToDateKey(k, -1));
@@ -144,6 +252,8 @@ export function CoordinationCalendarClient({
     setDescription("");
     setEventType("meeting");
     setStatus("upcoming");
+    setAllDay(false);
+    setTargetDepartmentId(isDepartmentScoped ? assignedDepartment?.id ?? "" : "");
     setLocation("");
     setMeetingUrl("");
     setStartTime(`${targetKey}T09:00`);
@@ -155,12 +265,20 @@ export function CoordinationCalendarClient({
 
   const openEditModal = (item: CalendarItem) => {
     if (!canManageEvents || item.sourceType !== "event") return;
+    if (isDepartmentScoped && item.targetDepartmentId !== assignedDepartment?.id) {
+      toast.error("You can only edit events targeted to your assigned department.");
+      return;
+    }
     setSelectedItem(null);
     setEditingEventId(item.sourceId);
     setTitle(item.title);
     setDescription(item.description);
     setEventType((item.category as EventTypeValue) || "meeting");
     setStatus((item.status as EventStatusValue) || "upcoming");
+    setAllDay(Boolean(item.allDay));
+    setTargetDepartmentId(
+      isDepartmentScoped ? assignedDepartment?.id ?? "" : item.targetDepartmentId ?? ""
+    );
     setLocation(item.venue ?? "");
     setMeetingUrl(item.meetingUrl ?? "");
     setStartTime(formatDateTimeInputInTimeZone(item.startAt, timeZone));
@@ -170,11 +288,28 @@ export function CoordinationCalendarClient({
     setFormOpen(true);
   };
 
+  const handleToggleAllDay = (checked: boolean) => {
+    setAllDay(checked);
+    const startDatePart = startTime.slice(0, 10) || cursorDateKey;
+    const endDatePart = endTime.slice(0, 10) || startDatePart;
+    if (checked) {
+      setStartTime(`${startDatePart}T00:00`);
+      setEndTime(`${endDatePart}T23:59`);
+    } else {
+      setStartTime(`${startDatePart}T09:00`);
+      setEndTime(`${endDatePart}T10:00`);
+    }
+  };
+
   const handleSaveEvent = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canManageEvents) return;
-    const startIso = zonedDateTimeInputToIso(startTime, timeZone);
-    const endIso = zonedDateTimeInputToIso(endTime, timeZone);
+
+    const normalizedStart = allDay ? `${startTime.slice(0, 10)}T00:00` : startTime;
+    const normalizedEnd = allDay ? `${(endTime || startTime).slice(0, 10)}T23:59` : endTime;
+
+    const startIso = zonedDateTimeInputToIso(normalizedStart, timeZone);
+    const endIso = zonedDateTimeInputToIso(normalizedEnd, timeZone);
     if (!startIso || !endIso) {
       return toast.error("Valid start and end date/times are required.");
     }
@@ -182,10 +317,17 @@ export function CoordinationCalendarClient({
       return toast.error("End time must be on or after start time.");
     }
 
+    const effectiveDeptId = isDepartmentScoped
+      ? assignedDepartment?.id ?? null
+      : targetDepartmentId || null;
+
+    if (isDepartmentScoped && !effectiveDeptId) {
+      return toast.error("Your Department Representative account has no assigned department.");
+    }
+
     setSaving(true);
     try {
-      const supabase = createClient();
-      const payload = {
+      const basePayload = {
         title: title.trim(),
         description: description.trim(),
         event_type: eventType,
@@ -194,27 +336,33 @@ export function CoordinationCalendarClient({
         meeting_url: meetingUrl.trim() || null,
         start_time: startIso,
         end_time: endIso,
+        all_day: allDay,
+        target_department_id: effectiveDeptId,
         responsible_rep_id: responsibleRepId || null,
         attachment_document_id: attachmentDocumentId || null,
       };
 
-      if (editingEventId) {
-        const { error } = await supabase
-          .from("events")
-          .update(payload)
-          .eq("id", editingEventId);
-        if (error) return toast.error(error.message);
-        toast.success("Calendar event updated");
-      } else {
-        const { error } = await supabase.from("events").insert({
-          ...payload,
-          registration_required: false,
-          created_by: userId,
-        });
-        if (error) return toast.error(error.message);
-        toast.success("Calendar event created");
+      const res = await fetch("/api/admin/events", {
+        method: editingEventId ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          editingEventId
+            ? { id: editingEventId, ...basePayload }
+            : { ...basePayload, registration_required: false }
+        ),
+      });
+
+      const body = (await res.json().catch(() => null)) as { error?: string } | null;
+      if (!res.ok) {
+        return toast.error(body?.error ?? "Failed to save calendar event.");
       }
 
+      const actionTitle = editingEventId ? "Event Updated" : "Event Scheduled";
+      toast.success(editingEventId ? "Calendar event updated" : "Calendar event created");
+      triggerSuccessFeedback({
+        title: actionTitle,
+        description: basePayload.title,
+      });
       setFormOpen(false);
       router.refresh();
     } catch {
@@ -254,7 +402,13 @@ export function CoordinationCalendarClient({
     try {
       const supabase = createClient();
       const prefix = item.isOverdue ? "[Overdue] " : item.isDueSoon ? "[Due Soon] " : "";
-      const when = formatDateTimeInTimeZone(item.startAt, timeZone);
+      const when = item.allDay
+        ? `${formatDateKeyLabel(item.dateKey, {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+          })} (All day)`
+        : formatDateTimeInTimeZone(item.startAt, timeZone);
       const rows = uniqueIds.map((recipientId) => ({
         recipient_id: recipientId,
         title: `${prefix}Reminder: ${item.title}`,
@@ -269,9 +423,12 @@ export function CoordinationCalendarClient({
       if (error) return toast.error(error.message);
 
       setNotifiedKeys((prev) => new Set(prev).add(dedupeKey));
-      toast.success(
-        `Reminder sent to ${rows.length} representative${rows.length === 1 ? "" : "s"}`
-      );
+      const msg = `Reminder sent to ${rows.length} representative${rows.length === 1 ? "" : "s"}`;
+      toast.success(msg);
+      triggerSuccessFeedback({
+        title: "Reminder Sent",
+        description: msg,
+      });
     } catch {
       toast.error("Network error while sending representative reminder");
     } finally {
@@ -347,73 +504,157 @@ export function CoordinationCalendarClient({
         </CardContent>
       </Card>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            variant={statusPill === "all" ? "default" : "outline"}
-            onClick={() => setStatusPill("all")}
-          >
-            All ({items.length})
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={statusPill === "overdue" ? "destructive" : "outline"}
-            onClick={() => setStatusPill(statusPill === "overdue" ? "all" : "overdue")}
-          >
-            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> Overdue ({overdueCount})
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={statusPill === "due_soon" ? "default" : "outline"}
-            onClick={() => setStatusPill(statusPill === "due_soon" ? "all" : "due_soon")}
-          >
-            <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Due in 24h ({dueSoonCount})
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={statusPill === "upcoming" ? "default" : "outline"}
-            onClick={() => setStatusPill(statusPill === "upcoming" ? "all" : "upcoming")}
-          >
-            Upcoming
-          </Button>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={statusPill === "all" ? "default" : "outline"}
+              onClick={() => setStatusPill("all")}
+            >
+              All ({items.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={statusPill === "overdue" ? "destructive" : "outline"}
+              onClick={() => setStatusPill(statusPill === "overdue" ? "all" : "overdue")}
+            >
+              <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> Overdue ({overdueCount})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={statusPill === "due_soon" ? "default" : "outline"}
+              onClick={() => setStatusPill(statusPill === "due_soon" ? "all" : "due_soon")}
+            >
+              <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Due in 24h ({dueSoonCount})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={statusPill === "upcoming" ? "default" : "outline"}
+              onClick={() => setStatusPill(statusPill === "upcoming" ? "all" : "upcoming")}
+            >
+              Upcoming ({upcomingCount})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={statusPill === "past" ? "default" : "outline"}
+              onClick={() => setStatusPill(statusPill === "past" ? "all" : "past")}
+            >
+              Past ({pastCount})
+            </Button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <Input
+                type="search"
+                aria-label="Search calendar items"
+                placeholder="Search title, notes, venue..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="h-9 w-52 pl-8 pr-7 text-xs"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-2 top-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {isDepartmentScoped && assignedDepartment ? (
+              <Badge variant="outline" className="h-9 gap-1.5 px-3 text-xs font-medium">
+                <Building2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                {assignedDepartment.code} — {assignedDepartment.name}
+              </Badge>
+            ) : (
+              <select
+                aria-label="Filter by department"
+                value={departmentFilter}
+                onChange={(e) => setDepartmentFilter(e.target.value)}
+                className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
+              >
+                <option value="all">All Departments</option>
+                <option value="__batch__">Batch-wide Only</option>
+                {departments.map((dept) => (
+                  <option key={dept.id} value={dept.id}>
+                    {dept.code} — {dept.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <select
+              aria-label="Filter by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
+            >
+              <option value="all">All Categories</option>
+              <option value="meeting">Meeting</option>
+              <option value="deadline">Deadline</option>
+              <option value="exam">Exam</option>
+              <option value="workshop">Workshop</option>
+              <option value="seminar">Seminar</option>
+              <option value="social">Social</option>
+              <option value="survey">Survey Closing</option>
+              <option value="announcement">Announcement Expiry</option>
+              <option value="task">Task Due</option>
+            </select>
+
+            <select
+              aria-label="Filter by responsible representative"
+              value={repFilter}
+              onChange={(e) => setRepFilter(e.target.value)}
+              className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
+            >
+              <option value="all">All Representatives</option>
+              {representatives.map((rep) => (
+                <option key={rep.id} value={rep.id}>
+                  {rep.fullName}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Filter by category"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
-          >
-            <option value="all">All Categories</option>
-            <option value="meeting">Meeting</option>
-            <option value="deadline">Deadline</option>
-            <option value="exam">Exam</option>
-            <option value="workshop">Workshop</option>
-            <option value="seminar">Seminar</option>
-            <option value="social">Social</option>
-            <option value="survey">Survey Closing</option>
-            <option value="announcement">Announcement Expiry</option>
-          </select>
-
-          <select
-            aria-label="Filter by responsible representative"
-            value={repFilter}
-            onChange={(e) => setRepFilter(e.target.value)}
-            className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
-          >
-            <option value="all">All Representatives</option>
-            {representatives.map((rep) => (
-              <option key={rep.id} value={rep.id}>
-                {rep.fullName}
-              </option>
-            ))}
-          </select>
+        <div
+          aria-label="Calendar category color legend"
+          className="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-card/50 px-3 py-2 text-[11px]"
+        >
+          <span className="font-medium text-muted-foreground">Legend:</span>
+          {Object.entries(CATEGORY_STYLES).map(([catKey, meta]) => {
+            const active = categoryFilter === catKey;
+            return (
+              <button
+                key={catKey}
+                type="button"
+                onClick={() => setCategoryFilter(active ? "all" : catKey)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 transition-colors",
+                  active
+                    ? "border-primary bg-primary/10 text-foreground font-medium"
+                    : "border-border/60 bg-background/60 text-muted-foreground hover:text-foreground"
+                )}
+              >
+                <span className={cn("h-2 w-2 rounded-full", meta.dot)} aria-hidden="true" />
+                {meta.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -470,23 +711,35 @@ export function CoordinationCalendarClient({
                         )}
                       </div>
                       <div className="space-y-1">
-                        {dayItems.slice(0, 3).map((item) => (
-                          <button
-                            key={item.uid}
-                            type="button"
-                            onClick={() => setSelectedItem(item)}
-                            className={cn(
-                              "block w-full truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium transition-colors",
-                              item.isOverdue
-                                ? "bg-destructive/15 text-destructive hover:bg-destructive/25"
-                                : item.isDueSoon
-                                  ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25"
-                                  : "bg-primary/10 text-primary hover:bg-primary/20"
-                            )}
-                          >
-                            {formatTimeInTimeZone(item.startAt, timeZone)} · {item.title}
-                          </button>
-                        ))}
+                        {dayItems.slice(0, 3).map((item) => {
+                          const catStyle = getCategoryStyle(item.category);
+                          return (
+                            <button
+                              key={item.uid}
+                              type="button"
+                              onClick={() => setSelectedItem(item)}
+                              className={cn(
+                                "flex w-full items-center gap-1 truncate rounded px-1.5 py-0.5 text-left text-[11px] font-medium transition-colors",
+                                item.isOverdue
+                                  ? "bg-destructive/15 text-destructive hover:bg-destructive/25"
+                                  : item.isDueSoon
+                                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25"
+                                    : catStyle.pill
+                              )}
+                            >
+                              <span
+                                className={cn("h-1.5 w-1.5 shrink-0 rounded-full", catStyle.dot)}
+                                aria-hidden="true"
+                              />
+                              <span className="truncate">
+                                {item.allDay
+                                  ? "All day"
+                                  : formatTimeInTimeZone(item.startAt, timeZone)}{" "}
+                                · {item.title}
+                              </span>
+                            </button>
+                          );
+                        })}
                         {dayItems.length > 3 && (
                           <button
                             type="button"
@@ -542,12 +795,17 @@ export function CoordinationCalendarClient({
                       >
                         <p className="font-medium line-clamp-2">{item.title}</p>
                         <p className="mt-1 text-[11px] text-muted-foreground">
-                          {formatTimeInTimeZone(item.startAt, timeZone)}
+                          {item.allDay ? "All day" : formatTimeInTimeZone(item.startAt, timeZone)}
                         </p>
                         <div className="mt-1 flex flex-wrap gap-1">
                           <Badge variant="secondary" className="text-[10px]">
                             {item.category}
                           </Badge>
+                          {item.targetDepartmentCode && (
+                            <Badge variant="outline" className="text-[10px]">
+                              {item.targetDepartmentCode}
+                            </Badge>
+                          )}
                           {item.isOverdue && (
                             <Badge variant="destructive" className="text-[10px]">
                               Overdue
@@ -601,11 +859,21 @@ export function CoordinationCalendarClient({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium text-sm">{item.title}</span>
                       <Badge variant="secondary">{item.category}</Badge>
+                      {item.allDay && <Badge variant="outline">All day</Badge>}
+                      {item.targetDepartmentCode && (
+                        <Badge variant="outline">{item.targetDepartmentCode}</Badge>
+                      )}
                       {item.isOverdue && <Badge variant="destructive">Overdue</Badge>}
                       {item.isDueSoon && <Badge variant="outline">Due within 24h</Badge>}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {formatDateTimeInTimeZone(item.startAt, timeZone)}
+                      {item.allDay
+                        ? `${formatDateKeyLabel(item.dateKey, {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })} (All day)`
+                        : formatDateTimeInTimeZone(item.startAt, timeZone)}
                       {item.venue ? ` · ${item.venue}` : ""}
                       {item.responsibleRepName ? ` · Rep: ${item.responsibleRepName}` : ""}
                     </p>
@@ -642,11 +910,21 @@ export function CoordinationCalendarClient({
                       <span className="text-sm font-medium">{item.title}</span>
                       <Badge variant="secondary">{item.category}</Badge>
                       <Badge variant="outline">{item.status}</Badge>
+                      {item.allDay && <Badge variant="outline">All day</Badge>}
+                      {item.targetDepartmentCode && (
+                        <Badge variant="outline">{item.targetDepartmentCode}</Badge>
+                      )}
                       {item.isOverdue && <Badge variant="destructive">Overdue</Badge>}
                       {item.isDueSoon && <Badge variant="outline">Due in 24h</Badge>}
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      {formatDateTimeInTimeZone(item.startAt, timeZone)}
+                      {item.allDay
+                        ? `${formatDateKeyLabel(item.dateKey, {
+                            month: "short",
+                            day: "numeric",
+                            year: "numeric",
+                          })} (All day)`
+                        : formatDateTimeInTimeZone(item.startAt, timeZone)}
                       {item.venue ? ` · ${item.venue}` : ""}
                       {item.responsibleRepName ? ` · Rep: ${item.responsibleRepName}` : ""}
                     </p>
@@ -671,6 +949,12 @@ export function CoordinationCalendarClient({
               <div className="flex flex-wrap gap-2">
                 <Badge variant="secondary">{selectedItem.category}</Badge>
                 <Badge variant="outline">{selectedItem.status}</Badge>
+                {selectedItem.allDay && <Badge variant="outline">All day</Badge>}
+                <Badge variant="outline">
+                  {selectedItem.targetDepartmentCode
+                    ? `Dept: ${selectedItem.targetDepartmentCode}`
+                    : "Batch-wide"}
+                </Badge>
                 {selectedItem.isOverdue && <Badge variant="destructive">Overdue</Badge>}
                 {selectedItem.isDueSoon && <Badge variant="outline">Due within 24h</Badge>}
               </div>
@@ -678,10 +962,17 @@ export function CoordinationCalendarClient({
               <div className="space-y-1.5 text-xs text-muted-foreground">
                 <p>
                   <strong className="text-foreground">When:</strong>{" "}
-                  {formatDateTimeInTimeZone(selectedItem.startAt, timeZone)}
-                  {selectedItem.endAt !== selectedItem.startAt
-                    ? ` → ${formatDateTimeInTimeZone(selectedItem.endAt, timeZone)}`
-                    : ""}
+                  {selectedItem.allDay
+                    ? `${formatDateKeyLabel(selectedItem.dateKey, {
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })} (All day)`
+                    : `${formatDateTimeInTimeZone(selectedItem.startAt, timeZone)}${
+                        selectedItem.endAt !== selectedItem.startAt
+                          ? ` → ${formatDateTimeInTimeZone(selectedItem.endAt, timeZone)}`
+                          : ""
+                      }`}
                 </p>
                 {selectedItem.venue && (
                   <p className="flex items-center gap-1.5">
@@ -716,11 +1007,14 @@ export function CoordinationCalendarClient({
                       <ExternalLink className="h-3.5 w-3.5" /> Open Source
                     </Link>
                   </Button>
-                  {canManageEvents && selectedItem.sourceType === "event" && (
-                    <Button size="sm" variant="outline" onClick={() => openEditModal(selectedItem)}>
-                      <Pencil className="h-3.5 w-3.5" /> Edit
-                    </Button>
-                  )}
+                  {canManageEvents &&
+                    selectedItem.sourceType === "event" &&
+                    (!isDepartmentScoped ||
+                      selectedItem.targetDepartmentId === assignedDepartment?.id) && (
+                      <Button size="sm" variant="outline" onClick={() => openEditModal(selectedItem)}>
+                        <Pencil className="h-3.5 w-3.5" /> Edit
+                      </Button>
+                    )}
                 </div>
 
                 {canSendNotifications && (
@@ -803,22 +1097,57 @@ export function CoordinationCalendarClient({
                   <option value="cancelled">Cancelled</option>
                 </select>
               </div>
+              <label className="flex items-center gap-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2 text-xs font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={allDay}
+                  onChange={(e) => handleToggleAllDay(e.target.checked)}
+                  className="h-4 w-4 rounded border-input accent-primary"
+                />
+                <span>All-day event (spanned across the selected date range)</span>
+              </label>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input
                   required
                   aria-label="Start time"
-                  type="datetime-local"
-                  value={startTime}
-                  onChange={(e) => setStartTime(e.target.value)}
+                  type={allDay ? "date" : "datetime-local"}
+                  value={allDay ? startTime.slice(0, 10) : startTime}
+                  onChange={(e) =>
+                    setStartTime(allDay ? `${e.target.value}T00:00` : e.target.value)
+                  }
                 />
                 <Input
                   required
                   aria-label="End time"
-                  type="datetime-local"
-                  value={endTime}
-                  onChange={(e) => setEndTime(e.target.value)}
+                  type={allDay ? "date" : "datetime-local"}
+                  value={allDay ? endTime.slice(0, 10) : endTime}
+                  onChange={(e) =>
+                    setEndTime(allDay ? `${e.target.value}T23:59` : e.target.value)
+                  }
                 />
               </div>
+              {isDepartmentScoped && assignedDepartment ? (
+                <div className="flex items-center justify-between rounded-md border border-border/70 bg-muted/30 px-3 py-2 text-xs">
+                  <span className="text-muted-foreground">Target Department (Locked)</span>
+                  <Badge variant="outline">
+                    {assignedDepartment.code} — {assignedDepartment.name}
+                  </Badge>
+                </div>
+              ) : (
+                <select
+                  aria-label="Target department"
+                  value={targetDepartmentId}
+                  onChange={(e) => setTargetDepartmentId(e.target.value)}
+                  className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+                >
+                  <option value="">Batch-wide (All Departments)</option>
+                  {departments.map((dept) => (
+                    <option key={dept.id} value={dept.id}>
+                      {dept.code} — {dept.name}
+                    </option>
+                  ))}
+                </select>
+              )}
               <Input
                 aria-label="Venue or location"
                 placeholder="Venue / Location"

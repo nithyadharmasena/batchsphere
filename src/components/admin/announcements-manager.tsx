@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatDateTime } from "@/lib/utils";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import type { ContentVisibilityStatus } from "@/types/database";
 
 interface Announcement {
@@ -56,21 +57,33 @@ function visibilityBadgeVariant(status: ContentVisibilityStatus) {
 export function AnnouncementsManager({
   initialItems,
   departments,
+  isDepartmentScoped = false,
+  assignedDepartment = null,
 }: {
   userId: string;
   initialItems: Announcement[];
   departments: Array<{ id: string; code: string; name: string }>;
+  isDepartmentScoped?: boolean;
+  assignedDepartment?: { id: string; code: string; name: string } | null;
 }) {
   const router = useRouter();
+  const assignedDepartmentId = assignedDepartment?.id ?? null;
+  const scopeMissing = isDepartmentScoped && !assignedDepartmentId;
   const [title, setTitle] = React.useState("");
   const [content, setContent] = React.useState("");
   const [priority, setPriority] = React.useState("normal");
   const [visibilityStatus, setVisibilityStatus] =
     React.useState<ContentVisibilityStatus>("published");
-  const [deptId, setDeptId] = React.useState("");
+  const [deptId, setDeptId] = React.useState(assignedDepartmentId ?? "");
   const [isPinned, setIsPinned] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (isDepartmentScoped) {
+      setDeptId(assignedDepartmentId ?? "");
+    }
+  }, [isDepartmentScoped, assignedDepartmentId]);
 
   const deptById = React.useMemo(
     () => new Map(departments.map((d) => [d.id, d])),
@@ -79,9 +92,10 @@ export function AnnouncementsManager({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || scopeMissing) return;
     setSubmitting(true);
     try {
+      const effectiveDeptId = isDepartmentScoped ? assignedDepartmentId : deptId || null;
       const res = await fetch("/api/admin/announcements", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -91,7 +105,7 @@ export function AnnouncementsManager({
           priority,
           is_pinned: isPinned,
           visibility_status: visibilityStatus,
-          target_department_id: deptId || null,
+          target_department_id: effectiveDeptId,
         }),
       });
       if (!res.ok) {
@@ -102,11 +116,15 @@ export function AnnouncementsManager({
       toast.success(
         visibilityStatus === "published" ? "Announcement published" : "Announcement saved"
       );
+      triggerSuccessFeedback({
+        title: visibilityStatus === "published" ? "Announcement Published" : "Announcement Saved",
+        description: title.trim(),
+      });
       setTitle("");
       setContent("");
       setPriority("normal");
       setVisibilityStatus("published");
-      setDeptId("");
+      setDeptId(isDepartmentScoped ? assignedDepartmentId ?? "" : "");
       setIsPinned(false);
       router.refresh();
     } catch {
@@ -137,6 +155,10 @@ export function AnnouncementsManager({
         return;
       }
       toast.success("Announcement visibility updated");
+      triggerSuccessFeedback({
+        title: "Announcement Updated",
+        description: "Visibility and targeting settings saved.",
+      });
       router.refresh();
     } catch {
       toast.error("Network error while updating announcement");
@@ -160,6 +182,10 @@ export function AnnouncementsManager({
         return;
       }
       toast.success("Announcement removed");
+      triggerSuccessFeedback({
+        title: "Announcement Removed",
+        description: "The announcement was deleted.",
+      });
       router.refresh();
     } catch {
       toast.error("Network error while deleting announcement");
@@ -248,24 +274,36 @@ export function AnnouncementsManager({
                 >
                   Target Audience
                 </label>
-                <Select
-                  value={deptId || ALL_DEPARTMENTS_SENTINEL}
-                  onValueChange={(value) =>
-                    setDeptId(value === ALL_DEPARTMENTS_SENTINEL ? "" : value)
-                  }
-                >
-                  <SelectTrigger id="announcement-department">
-                    <SelectValue placeholder="Entire Batch" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>Entire Batch</SelectItem>
-                    {departments.map((d) => (
-                      <SelectItem key={d.id} value={d.id}>
-                        {d.code} — {d.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {isDepartmentScoped ? (
+                  <div
+                    id="announcement-department"
+                    className="flex h-9 items-center rounded-md border border-border/70 bg-muted/40 px-3 text-xs font-medium text-foreground"
+                  >
+                    Scoped to:{" "}
+                    {assignedDepartment
+                      ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                      : "Unassigned Department"}
+                  </div>
+                ) : (
+                  <Select
+                    value={deptId || ALL_DEPARTMENTS_SENTINEL}
+                    onValueChange={(value) =>
+                      setDeptId(value === ALL_DEPARTMENTS_SENTINEL ? "" : value)
+                    }
+                  >
+                    <SelectTrigger id="announcement-department">
+                      <SelectValue placeholder="Entire Batch" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>Entire Batch</SelectItem>
+                      {departments.map((d) => (
+                        <SelectItem key={d.id} value={d.id}>
+                          {d.code} — {d.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
               </div>
 
               <label
@@ -282,7 +320,7 @@ export function AnnouncementsManager({
                 <span>Pin to top</span>
               </label>
 
-              <Button type="submit" className="sm:ml-auto" disabled={submitting}>
+              <Button type="submit" className="sm:ml-auto" disabled={submitting || scopeMissing}>
                 <Plus className="h-3.5 w-3.5" /> {submitting ? "Publishing..." : "Publish"}
               </Button>
             </div>
@@ -390,35 +428,44 @@ export function AnnouncementsManager({
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="w-full sm:w-52">
-                      <Select
-                        value={item.target_department_id || ALL_DEPARTMENTS_SENTINEL}
-                        disabled={busyId === item.id}
-                        onValueChange={(value) =>
-                          void handlePatch(item.id, {
-                            target_department_id:
-                              value === ALL_DEPARTMENTS_SENTINEL ? null : value,
-                          })
-                        }
-                      >
-                        <SelectTrigger
-                          aria-label={`Target department for ${item.title}`}
-                          className="h-8 text-xs"
+                    {isDepartmentScoped ? (
+                      <Badge variant="outline" className="h-8 px-2.5 text-xs">
+                        Scoped to:{" "}
+                        {assignedDepartment
+                          ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                          : "Unassigned"}
+                      </Badge>
+                    ) : (
+                      <div className="w-full sm:w-52">
+                        <Select
+                          value={item.target_department_id || ALL_DEPARTMENTS_SENTINEL}
+                          disabled={busyId === item.id}
+                          onValueChange={(value) =>
+                            void handlePatch(item.id, {
+                              target_department_id:
+                                value === ALL_DEPARTMENTS_SENTINEL ? null : value,
+                            })
+                          }
                         >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>
-                            All Departments
-                          </SelectItem>
-                          {departments.map((d) => (
-                            <SelectItem key={d.id} value={d.id}>
-                              {d.code} — {d.name}
+                          <SelectTrigger
+                            aria-label={`Target department for ${item.title}`}
+                            className="h-8 text-xs"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>
+                              All Departments
                             </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                            {departments.map((d) => (
+                              <SelectItem key={d.id} value={d.id}>
+                                {d.code} — {d.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    )}
                   </div>
                 </CardContent>
               </Card>

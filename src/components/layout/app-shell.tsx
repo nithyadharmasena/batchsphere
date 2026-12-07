@@ -137,6 +137,7 @@ export interface AppShellProps {
     isAdminOrRep: boolean;
     avatarUrl?: string | null;
     authSource?: "supabase" | "student_session";
+    assignedDepartment?: { id: string; code: string; name: string } | null;
   };
   hiddenPortalModules?: string[];
   portalModules?: Partial<Record<PortalModuleKey, PortalModuleConfig>>;
@@ -298,6 +299,17 @@ export function AppShell({
   const primaryRoleSlug = user.roles[0] ?? (mode === "admin" ? "admin" : "student");
   const roleLabel = formatRoleLabel(primaryRoleSlug);
   const initials = getUserInitials(user.fullName);
+  const canSwitchPortal =
+    mode === "admin"
+      ? isSuperAdmin(user.roles) || permSet.has("portal.access")
+      : user.isAdminOrRep;
+  const profileHref =
+    mode === "admin" || user.isAdminOrRep ? "/admin/profile" : "/portal/profile";
+  const notificationsHref =
+    mode === "admin" ? "/admin/notifications" : "/portal/notifications";
+  const assignedDepartmentLabel = user.assignedDepartment
+    ? `${user.assignedDepartment.code} — ${user.assignedDepartment.name}`
+    : null;
   const sidebarSubtitle =
     mode === "admin"
       ? isSuperAdmin(user.roles)
@@ -396,7 +408,7 @@ export function AppShell({
       </nav>
 
       <div className="space-y-2 border-t border-border/60 p-3">
-        {user.isAdminOrRep && (
+        {canSwitchPortal && (
           <Link
             href={mode === "admin" ? "/portal" : "/admin"}
             onClick={() => setMobileOpen(false)}
@@ -418,6 +430,14 @@ export function AppShell({
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-medium text-foreground">{user.fullName}</p>
             <p className="truncate text-[11px] text-muted-foreground">{roleLabel}</p>
+            {assignedDepartmentLabel && (
+              <p
+                className="truncate text-[10px] font-medium text-aurora-blue dark:text-aurora-cyan"
+                title={assignedDepartmentLabel}
+              >
+                {assignedDepartmentLabel}
+              </p>
+            )}
           </div>
         </div>
       </div>
@@ -472,7 +492,7 @@ export function AppShell({
               className="relative hover:bg-accent/70 aurora-ring"
             >
               <Link
-                href="/portal/notifications"
+                href={notificationsHref}
                 aria-label={
                   unreadNotifications > 0
                     ? `Notifications (${unreadNotifications} unread)`
@@ -487,6 +507,7 @@ export function AppShell({
             </Button>
 
             <ThemeToggle
+              mode={mode}
               resolveNextTheme={(resolvedTheme) =>
                 resolvedTheme === "dark" ? "light" : "dark"
               }
@@ -537,12 +558,23 @@ export function AppShell({
                       <p className="truncate text-[11px] text-muted-foreground">
                         {user.email}
                       </p>
-                      <Badge
-                        variant="secondary"
-                        className="mt-1 px-1.5 py-0 text-[10px] font-medium"
-                      >
-                        {roleLabel}
-                      </Badge>
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <Badge
+                          variant="secondary"
+                          className="px-1.5 py-0 text-[10px] font-medium"
+                        >
+                          {roleLabel}
+                        </Badge>
+                        {assignedDepartmentLabel && (
+                          <Badge
+                            variant="outline"
+                            className="max-w-full truncate px-1.5 py-0 text-[10px] font-medium text-aurora-blue dark:text-aurora-cyan"
+                            title={assignedDepartmentLabel}
+                          >
+                            {assignedDepartmentLabel}
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -550,7 +582,7 @@ export function AppShell({
 
                   <DropdownMenu.Item asChild>
                     <Link
-                      href="/portal/profile"
+                      href={profileHref}
                       className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none transition-colors hover:bg-accent focus:bg-accent"
                     >
                       <User className="h-3.5 w-3.5 text-muted-foreground" />
@@ -558,7 +590,7 @@ export function AppShell({
                     </Link>
                   </DropdownMenu.Item>
 
-                  {user.isAdminOrRep && (
+                  {canSwitchPortal && (
                     <DropdownMenu.Item asChild>
                       <Link
                         href={mode === "admin" ? "/portal" : "/admin"}

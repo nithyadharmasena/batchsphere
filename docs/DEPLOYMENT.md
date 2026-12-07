@@ -24,7 +24,7 @@ Copy [.env.example](../.env.example) to `.env.local` for local development and c
 ## 2. Supabase Setup & Database Migrations
 
 ### Running Migrations
-Apply all **24 SQL migration files** under `supabase/migrations/` in exact numeric order (`001` through `026`; numbers `012` and `014` are intentionally unused):
+Apply all **25 SQL migration files** under `supabase/migrations/` in exact numeric order (`001` through `027`; numbers `012` and `014` are intentionally unused):
 
 1. `001_initial_schema.sql` — Core tables, enums, and `updated_at` trigger function
 2. `002_rls_policies.sql` — Row Level Security policies and RBAC helpers
@@ -42,6 +42,18 @@ Apply all **24 SQL migration files** under `supabase/migrations/` in exact numer
 14. `024_portal_policy_announcements_rls.sql` — Maintenance mode & announcement visibility policies
 15. `025_security_indexes_hardening.sql` — `SET search_path = ''` on core RLS helpers, tighter `profiles`/`storage.objects` policies, and hot-path indexes
 16. `026_student_auth_and_flexible_fields.sql` — Extended student identity/custom fields, nullable email, `search_text` trigram index & trigger, `student_sessions` (`service_role`-only), `student_custom_field_definitions`, `student_import_mappings`, `Super Admin` display name update, extended `audit_logs`, and portal `visibility_status` / `target_department_id` RLS
+17. `027_phase2_rbac_themes_hardening.sql` — Seeds `portal.access` permission (without auto-granting to non-Super-Admin roles), adds `current_assigned_department_id()` and `is_department_rep_only()` helpers, adds `guard_super_admin_role_protection()` trigger on `public.user_roles`, hardens `sync_student_search_text()` as `SECURITY DEFINER`, adds `events.all_day`, and enforces department-scoped RLS across `students`, `announcements`, `events`, `tasks`, `surveys`, and `modules`
+
+### Staging Verification & Rollback Considerations for Migration `027`
+- **Before Applying in Production**: Take a Supabase database snapshot/backup and verify at least one active `batch_owner` row exists in `public.user_roles` (because `guard_super_admin_role_protection()` blocks removing or demoting the last remaining `batch_owner`).
+- **Staging Checks**:
+  1. Run `027_phase2_rbac_themes_hardening.sql` inside its `BEGIN; ... COMMIT;` transaction on staging and verify idempotency by running a second dry-run or confirming `ON CONFLICT DO NOTHING` / `ADD COLUMN IF NOT EXISTS` succeed cleanly.
+  2. Verify `SELECT key FROM public.permissions WHERE key = 'portal.access';` returns 1 row and is not auto-assigned to `department_representative` or other non-`batch_owner` roles.
+  3. Verify `SELECT column_name FROM information_schema.columns WHERE table_name = 'events' AND column_name = 'all_day';` returns `all_day`.
+  4. Verify non-`service_role` attempts to delete a `batch_owner` row in `public.user_roles` raise `42501`.
+- **Rollback Considerations**:
+  - `027` only adds `events.all_day` (`BOOLEAN NOT NULL DEFAULT FALSE`), seeds `portal.access`, adds helper functions/triggers, and updates RLS policies without destructive column drops.
+  - If an emergency rollback is required, drop trigger `trg_guard_super_admin_role_protection` on `public.user_roles`, restore prior RLS policies from `024`/`026`, and optionally drop `events.all_day` only if no calendar events rely on it.
 
 ### Auth Providers & Redirect URLs
 In **Supabase Dashboard → Authentication**:
@@ -55,7 +67,7 @@ In **Supabase Dashboard → Authentication**:
 
 ## 3. Production Deployment Checklist
 
-1. **Apply Database Migrations**: Confirm all **24 migrations** (`001`–`026`, skipping `012` & `014`) have succeeded on your target Supabase project.
+1. **Apply Database Migrations**: Confirm all **25 migrations** (`001`–`027`, skipping `012` & `014`) have succeeded on your target Supabase project.
 2. **Import Repository in Vercel**: Connect the GitHub repository (**Framework Preset**: Next.js, Node.js `20.x` or `22.x` LTS).
 3. **Configure Environment Variables**: Set all variables from Section 1 in Vercel Project Settings (`SUPABASE_SERVICE_ROLE_KEY` and `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL` marked server-only/sensitive).
 4. **Verify Health Endpoint**:
@@ -95,6 +107,15 @@ In **Supabase Dashboard → Authentication**:
    - Toggle light/dark theme in the header and confirm circular View Transition reveal (and reduced-motion fallback).
 6. **Audit Logs (`/admin/audit-logs`)**:
    - Verify PII (`nic`, `dob`, tokens) is `[REDACTED]` in stored payloads and non-Super-Admin reps do not see `security` / `rbac` / `auth_admin` events.
+7. **Phase 2 Controls (Google-Only Admin Login, Admin Profile, Student Diff Update, Dept Rep Isolation, 7 Themes, Calendar & Feedback)**:
+   - Visit `/admin/login` and `/login`: confirm only `"Continue with Google"` appears (no email/password fields).
+   - Sign in as admin/rep and click **My Profile** and the **Notifications** bell in `AppShell`: confirm routing to `/admin/profile` and `/admin/notifications` (never `/portal/profile` or `/portal/notifications`), save display name, and confirm global success checkmark feedback.
+   - Verify `"Switch to Student Portal"` is visible to Super Admin and hidden from reps lacking `portal.access`.
+   - In `/admin/students`, edit a student leaving `z_score` blank and verify `PATCH` succeeds (`200`), preserves `null` (not `0`), and logs no PII in server errors.
+   - In `/admin/representatives`, verify `batch_owner` rows display `"Protected"` with no revoke button, and assigning `department_representative` requires an active department.
+   - Sign in as a `department_representative`: confirm auto-targeting to their assigned department, `403` on cross-department API payloads or global Departments/Academic Years mutations, and `409` delete protection on referenced departments/modules/academic years.
+   - In `/admin/settings`, preview and save one of the 7 themes (`midnight-aurora`, `ocean-depth`, `emerald-night`, `royal-violet`, `arctic-light`, `graphite`, `sunset-glow`), verify `student_enabled_themes` clamps the Student Portal theme picker, and confirm Coordination Calendar `All-day` events + search/department filters persist via `/api/admin/events`.
+   - Import a CSV with reordered headers, empty cells on existing students, and an ambiguous multi-student identifier conflict: verify empty cells preserve existing values and conflicts are blocked without overwriting either student.
 
 ---
 

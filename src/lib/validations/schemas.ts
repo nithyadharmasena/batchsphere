@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { DEFAULT_THEME_ID, THEME_IDS, type ThemeId } from "@/lib/themes/catalog";
+
+const themeIdTuple = THEME_IDS as readonly [ThemeId, ...ThemeId[]];
+export const themeIdSchema = z.enum(themeIdTuple);
 
 const SAFE_HTTP_PROTOCOLS = new Set(["https:", "http:"]);
 
@@ -79,14 +83,21 @@ export const eventSchema = z
     title: z.string().trim().min(3, "Event title is required").max(200),
     description: z.string().max(5000).default(""),
     event_type: z.enum(["meeting", "workshop", "seminar", "social", "exam", "deadline"]),
+    status: z
+      .enum(["upcoming", "ongoing", "completed", "cancelled"])
+      .optional()
+      .default("upcoming"),
     location: z.string().trim().max(200).optional().nullable(),
     meeting_url: safeHttpUrlSchema.optional().nullable(),
     start_time: z.string().min(1, "Start time is required").max(64),
     end_time: z.string().min(1, "End time is required").max(64),
+    all_day: z.boolean().optional().default(false),
     capacity: z.coerce.number().int().positive().max(100000).optional().nullable(),
     registration_required: z.boolean().default(false),
     visibility_status: contentVisibilityStatusSchema.optional(),
     target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+    responsible_rep_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+    attachment_document_id: z.string().uuid().optional().or(z.literal("")).nullable(),
   })
   .refine((data) => Number.isFinite(Date.parse(data.start_time)), {
     message: "Invalid start time",
@@ -104,15 +115,44 @@ export const eventSchema = z
 export const eventPatchSchema = z
   .object({
     id: z.string().uuid("Valid event ID is required"),
+    title: z.string().trim().min(3, "Event title is required").max(200).optional(),
+    description: z.string().max(5000).optional(),
+    event_type: z.enum(["meeting", "workshop", "seminar", "social", "exam", "deadline"]).optional(),
+    status: z.enum(["upcoming", "ongoing", "completed", "cancelled"]).optional(),
+    location: z.string().trim().max(200).optional().nullable(),
+    meeting_url: safeHttpUrlSchema.optional().nullable(),
+    start_time: z.string().min(1).max(64).optional(),
+    end_time: z.string().min(1).max(64).optional(),
+    all_day: z.boolean().optional(),
+    capacity: z.coerce.number().int().positive().max(100000).optional().nullable(),
+    registration_required: z.boolean().optional(),
     visibility_status: contentVisibilityStatusSchema.optional(),
     target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+    responsible_rep_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+    attachment_document_id: z.string().uuid().optional().or(z.literal("")).nullable(),
   })
   .strict()
   .refine(
-    (val) =>
-      val.visibility_status !== undefined ||
-      val.target_department_id !== undefined,
+    (val) => Object.keys(val).some((k) => k !== "id" && val[k as keyof typeof val] !== undefined),
     { message: "At least one update field must be provided" }
+  )
+  .refine((data) => !data.start_time || Number.isFinite(Date.parse(data.start_time)), {
+    message: "Invalid start time",
+    path: ["start_time"],
+  })
+  .refine((data) => !data.end_time || Number.isFinite(Date.parse(data.end_time)), {
+    message: "Invalid end time",
+    path: ["end_time"],
+  })
+  .refine(
+    (data) =>
+      !data.start_time ||
+      !data.end_time ||
+      Date.parse(data.end_time) >= Date.parse(data.start_time),
+    {
+      message: "End time must be on or after start time",
+      path: ["end_time"],
+    }
   );
 
 export const taskSchema = z.object({
@@ -231,6 +271,16 @@ export const batchInfoSettingsSchema = z
     tagline: z.string().trim().max(200).default(""),
     logo_url: safeLogoUrlSchema,
     default_theme: z.enum(["light", "dark", "system"]).default("system"),
+    theme_palette: themeIdSchema.default(DEFAULT_THEME_ID),
+    enabled_themes: z
+      .array(themeIdSchema)
+      .min(1, "At least one theme must be enabled")
+      .max(THEME_IDS.length)
+      .default([...THEME_IDS]),
+    student_enabled_themes: z
+      .array(themeIdSchema)
+      .max(THEME_IDS.length)
+      .default([...THEME_IDS]),
   })
   .strict();
 

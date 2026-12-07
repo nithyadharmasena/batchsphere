@@ -3,6 +3,10 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import {
+  canAccessDepartmentResource,
+  enforceDepartmentScope,
+} from "@/lib/auth/department-scope";
+import {
   applyColumnMapping,
   normalizeNicValue,
 } from "@/lib/import/column-mapper";
@@ -56,6 +60,19 @@ interface ExistingStudentSummary {
   nic_normalized: string | null;
   email: string | null;
   index_number: string | null;
+  department_id?: string | null;
+}
+
+function addLookupMatch(
+  map: Map<string, ExistingStudentSummary[]>,
+  key: string,
+  row: ExistingStudentSummary
+) {
+  const list = map.get(key) ?? [];
+  if (!list.some((item) => item.id === row.id)) {
+    list.push(row);
+    map.set(key, list);
+  }
 }
 
 export async function POST(request: Request) {
@@ -65,6 +82,15 @@ export async function POST(request: Request) {
   }
   if (!hasPermission(ctx, "students.import_export")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (ctx.isDepartmentScoped && !ctx.assignedDepartmentId) {
+    return NextResponse.json(
+      {
+        error:
+          "No department is assigned to your Department Representative account. Contact a Super Admin.",
+      },
+      { status: 403 }
+    );
   }
 
   const rateLimit = checkRateLimit(
@@ -183,7 +209,7 @@ export async function POST(request: Request) {
   }
 
   const selectCols =
-    "id, registration_number, full_name, student_id, nic_normalized, email, index_number";
+    "id, registration_number, full_name, student_id, nic_normalized, email, index_number, department_id";
 
   const lookupResults = await Promise.all([
     ...chunkArray(Array.from(regCandidates), IN_CHUNK_SIZE).map((chunk) =>
@@ -209,11 +235,11 @@ export async function POST(request: Request) {
   const existingEmails = new Set<string>();
   const existingIndexes = new Set<string>();
 
-  const byReg = new Map<string, ExistingStudentSummary>();
-  const byStudentId = new Map<string, ExistingStudentSummary>();
-  const byNic = new Map<string, ExistingStudentSummary>();
-  const byEmail = new Map<string, ExistingStudentSummary>();
-  const byIndex = new Map<string, ExistingStudentSummary>();
+  const byReg = new Map<string, ExistingStudentSummary[]>();
+  const byStudentId = new Map<string, ExistingStudentSummary[]>();
+  const byNic = new Map<string, ExistingStudentSummary[]>();
+  const byEmail = new Map<string, ExistingStudentSummary[]>();
+  const byIndex = new Map<string, ExistingStudentSummary[]>();
 
   for (const res of lookupResults) {
     if (res.error) {
@@ -227,36 +253,44 @@ export async function POST(request: Request) {
       if (row.registration_number) {
         const key = row.registration_number.trim().toUpperCase();
         existingRegs.add(key);
-        byReg.set(key, row);
+        addLookupMatch(byReg, key, row);
       }
       if (row.student_id) {
         const key = row.student_id.trim().toUpperCase();
         existingStudentIds.add(key);
-        byStudentId.set(key, row);
+        addLookupMatch(byStudentId, key, row);
       }
       if (row.nic_normalized) {
         const key = normalizeNicValue(row.nic_normalized);
         if (key) {
           existingNics.add(key);
-          byNic.set(key, row);
+          addLookupMatch(byNic, key, row);
         }
       }
       if (row.email) {
         const key = row.email.trim().toLowerCase();
         existingEmails.add(key);
-        byEmail.set(key, row);
+        addLookupMatch(byEmail, key, row);
       }
       if (row.index_number) {
         const key = row.index_number.trim().toLowerCase();
         existingIndexes.add(key);
-        byIndex.set(key, row);
+        addLookupMatch(byIndex, key, row);
       }
     }
   }
 
-  const validDeptCodes = new Set(
-    (departments ?? []).map((d) => d.code.toUpperCase())
+  const deptByCode = new Map(
+    (departments ?? []).map((d) => [d.code.toUpperCase(), d.id])
   );
+  const deptCodeById = new Map(
+    (departments ?? []).map((d) => [d.id, d.code.toUpperCase()])
+  );
+  const assignedDeptCode =
+    ctx.isDepartmentScoped && ctx.assignedDepartmentId
+      ? deptCodeById.get(ctx.assignedDepartmentId) ?? null
+      : null;
+  const validDeptCodes = new Set(deptByCode.keys());
 
   const validation = validateStudentImportRows(
     workingRows,
@@ -332,43 +366,56 @@ export async function POST(request: Request) {
     }
   });
 
+  let newInsertCount = 0;
+  let errorDelta = 0;
+  let updateCount = 0;
+
   for (const row of validation.validRows) {
     const rowNumber = regToRowNum.get(row.registration_number) ?? 2;
+    const requestedDeptId = row.department_code
+      ? deptByCode.get(row.department_code) ?? null
+      : null;
+    const scopeCheck = enforceDepartmentScope(ctx, requestedDeptId);
+    if (!scopeCheck.ok) {
+      errorDelta += 1;
+      previewRows.push({
+        rowNumber,
+        action: "error",
+        registration_number: row.registration_number,
+        full_name: row.full_name,
+        email: row.email ?? null,
+        department_code: row.department_code ?? null,
+        message: scopeCheck.error,
+        warnings: warningsByRow.get(rowNumber) ?? [],
+      });
+      continue;
+    }
+
+    newInsertCount += 1;
     previewRows.push({
       rowNumber,
       action: "insert",
       registration_number: row.registration_number,
       full_name: row.full_name,
       email: row.email ?? null,
-      department_code: row.department_code ?? null,
+      department_code: row.department_code ?? assignedDeptCode ?? null,
       warnings: warningsByRow.get(rowNumber) ?? [],
     });
   }
 
-  let errorDelta = 0;
-  let updateCount = 0;
-
   for (const upd of validation.updates) {
     const r = upd.row;
     const matchedRecords = new Map<string, ExistingStudentSummary>();
-    const regMatch = byReg.get(r.registration_number.toUpperCase());
-    if (regMatch) matchedRecords.set(regMatch.id, regMatch);
-    if (r.student_id) {
-      const sidMatch = byStudentId.get(r.student_id.toUpperCase());
-      if (sidMatch) matchedRecords.set(sidMatch.id, sidMatch);
-    }
-    if (r.nic_normalized) {
-      const nicMatch = byNic.get(r.nic_normalized);
-      if (nicMatch) matchedRecords.set(nicMatch.id, nicMatch);
-    }
-    if (r.email) {
-      const emailMatch = byEmail.get(r.email.toLowerCase());
-      if (emailMatch) matchedRecords.set(emailMatch.id, emailMatch);
-    }
-    if (r.index_number) {
-      const idxMatch = byIndex.get(r.index_number.toLowerCase());
-      if (idxMatch) matchedRecords.set(idxMatch.id, idxMatch);
-    }
+    const collect = (list: ExistingStudentSummary[] | undefined) => {
+      for (const m of list ?? []) {
+        matchedRecords.set(m.id, m);
+      }
+    };
+    collect(byReg.get(r.registration_number.toUpperCase()));
+    if (r.student_id) collect(byStudentId.get(r.student_id.toUpperCase()));
+    if (r.nic_normalized) collect(byNic.get(r.nic_normalized));
+    if (r.email) collect(byEmail.get(r.email.toLowerCase()));
+    if (r.index_number) collect(byIndex.get(r.index_number.toLowerCase()));
 
     if (matchedRecords.size > 1) {
       errorDelta += 1;
@@ -386,6 +433,42 @@ export async function POST(request: Request) {
     }
 
     const existingStudent = Array.from(matchedRecords.values())[0] ?? null;
+
+    if (ctx.isDepartmentScoped) {
+      const requestedDeptId = r.department_code
+        ? deptByCode.get(r.department_code) ?? null
+        : null;
+      const scopeCheck = enforceDepartmentScope(ctx, requestedDeptId);
+      if (!scopeCheck.ok) {
+        errorDelta += 1;
+        previewRows.push({
+          rowNumber: upd.rowNumber,
+          action: "error",
+          registration_number: r.registration_number,
+          full_name: r.full_name,
+          email: r.email ?? null,
+          department_code: r.department_code ?? null,
+          message: scopeCheck.error,
+          warnings: warningsByRow.get(upd.rowNumber) ?? [],
+        });
+        continue;
+      }
+      if (existingStudent && !canAccessDepartmentResource(ctx, existingStudent.department_id)) {
+        errorDelta += 1;
+        previewRows.push({
+          rowNumber: upd.rowNumber,
+          action: "error",
+          registration_number: r.registration_number,
+          full_name: r.full_name,
+          email: r.email ?? null,
+          department_code: r.department_code ?? null,
+          message: "Department Representatives cannot update students outside their assigned department.",
+          warnings: warningsByRow.get(upd.rowNumber) ?? [],
+        });
+        continue;
+      }
+    }
+
     updateCount += 1;
     previewRows.push({
       rowNumber: upd.rowNumber,
@@ -442,7 +525,7 @@ export async function POST(request: Request) {
     {
       summary: {
         totalRows: rawRows.length,
-        newInserts: validation.validRows.length,
+        newInserts: newInsertCount,
         existingMatches: updateCount,
         inFileDuplicates: validation.duplicates.length,
         errors: validation.errors.length + errorDelta,

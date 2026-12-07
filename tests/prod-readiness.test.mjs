@@ -970,8 +970,8 @@ test("UI route boundaries, AppShell next/image, GlobalSearch DialogTitle, and Lo
   // LoginForm safe redirectTo + accessibility
   const loginFormSrc = readRepoFile("src/components/auth/login-form.tsx");
   assert.match(loginFormSrc, /function resolveSafeRedirect\(/);
-  assert.match(loginFormSrc, /htmlFor="login-email"/);
-  assert.match(loginFormSrc, /htmlFor="login-password"/);
+  assert.equal(loginFormSrc.includes("signInWithPassword"), false);
+  assert.match(loginFormSrc, /Continue with Google/);
   assert.match(loginFormSrc, /role="alert"/);
   assert.match(loginFormSrc, /googleLoading/);
 

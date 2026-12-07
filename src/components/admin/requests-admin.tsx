@@ -8,9 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/utils";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 
 export function RequestsAdminManager({
   requests,
+  isDepartmentScoped = false,
+  assignedDepartment = null,
 }: {
   userId: string;
   requests: Array<{
@@ -22,6 +25,8 @@ export function RequestsAdminManager({
     created_at: string;
     student?: { registration_number: string; full_name: string } | null;
   }>;
+  isDepartmentScoped?: boolean;
+  assignedDepartment?: { id: string; code: string; name: string } | null;
 }) {
   const router = useRouter();
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -40,7 +45,12 @@ export function RequestsAdminManager({
         toast.error(body.error ?? "Failed to update request status");
         return;
       }
-      toast.success(`Request marked as ${status.replace(/_/g, " ")}`);
+      const statusLabel = status.replace(/_/g, " ");
+      toast.success(`Request marked as ${statusLabel}`);
+      triggerSuccessFeedback({
+        title: "Request Updated",
+        description: `Student request marked as ${statusLabel}.`,
+      });
       router.refresh();
     } catch {
       toast.error("Network error while updating request status");
@@ -51,6 +61,16 @@ export function RequestsAdminManager({
 
   return (
     <div className="space-y-3">
+      {isDepartmentScoped && (
+        <div className="flex items-center">
+          <Badge variant="outline">
+            Scoped to:{" "}
+            {assignedDepartment
+              ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+              : "Unassigned Department"}
+          </Badge>
+        </div>
+      )}
       {requests.length === 0 ? (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12 text-center">

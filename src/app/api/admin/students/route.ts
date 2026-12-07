@@ -3,6 +3,11 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
+import {
+  canAccessDepartmentResource,
+  enforceDepartmentScope,
+  getDepartmentScope,
+} from "@/lib/auth/department-scope";
 import { escapeLikePattern } from "@/lib/auth/redirects";
 import { recordAuditLog } from "@/lib/audit";
 import {
@@ -91,9 +96,45 @@ const nullableNicSchema = z
   .optional()
   .nullable();
 
-const nullableZScoreSchema = z
-  .union([z.coerce.number().finite().min(-10).max(10), z.literal(""), z.null()])
-  .optional();
+const nullableZScoreSchema = z.preprocess(
+  (val) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      if (trimmed === "") return null;
+      const num = Number(trimmed);
+      return Number.isFinite(num) ? num : Number.NaN;
+    }
+    if (typeof val === "number") return val;
+    return Number.NaN;
+  },
+  z
+    .number({ invalid_type_error: "Z-Score must be a valid number" })
+    .finite("Z-Score must be a valid number")
+    .refine(
+      (v) => {
+        const rounded = Math.round(v * 10000) / 10000;
+        return rounded > -100 && rounded < 100;
+      },
+      { message: "Z-Score must be strictly between -100 and 100" }
+    )
+    .nullable()
+    .optional()
+);
+
+const nullableDepartmentIdSchema = z.preprocess(
+  (val) => {
+    if (val === undefined) return undefined;
+    if (val === null) return null;
+    if (typeof val === "string") {
+      const trimmed = val.trim();
+      return trimmed === "" ? null : trimmed;
+    }
+    return val;
+  },
+  z.string().uuid("Invalid department selection").nullable().optional()
+);
 
 const adminStudentCreateSchema = z
   .object({
@@ -115,10 +156,10 @@ const adminStudentCreateSchema = z
     personal_email: nullableEmailSchema,
     guardian_name: z.string().trim().max(160).optional().nullable(),
     guardian_phone: z.string().trim().max(40).optional().nullable(),
-    department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+    department_id: nullableDepartmentIdSchema,
     status: z.enum(STUDENT_STATUSES).default("active"),
     verification_status: z.enum(VERIFICATION_STATUSES).optional(),
-    bio: z.string().max(1000).optional().default(""),
+    bio: z.string().max(1000).optional().nullable().default(""),
     address: z.string().max(500).optional().nullable(),
     emergency_contact: z.string().max(250).optional().nullable(),
     custom_fields: customFieldsSchema,
@@ -146,18 +187,15 @@ const adminStudentPatchSchema = z
     personal_email: nullableEmailSchema,
     guardian_name: z.string().trim().max(160).optional().nullable(),
     guardian_phone: z.string().trim().max(40).optional().nullable(),
-    department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+    department_id: nullableDepartmentIdSchema,
     status: z.enum(STUDENT_STATUSES).optional(),
     verification_status: z.enum(VERIFICATION_STATUSES).optional(),
-    bio: z.string().max(1000).optional(),
+    bio: z.string().max(1000).optional().nullable(),
     address: z.string().max(500).optional().nullable(),
     emergency_contact: z.string().max(250).optional().nullable(),
     custom_fields: customFieldsSchema,
   })
-  .strict()
-  .refine((val) => Object.keys(val).some((k) => k !== "id"), {
-    message: "At least one student field must be provided",
-  });
+  .strict();
 
 function sanitizeCustomFields(
   input: Record<string, string | number | boolean | null> | undefined,
@@ -193,10 +231,109 @@ function normalizeOptionalText(value: string | null | undefined): string | null 
 }
 
 function normalizeOptionalZScore(
-  value: number | "" | null | undefined
+  value: number | null | undefined
 ): number | null {
-  if (value === null || value === undefined || value === "") return null;
-  return Number.isFinite(value) ? value : null;
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  const rounded = Math.round(value * 10000) / 10000;
+  if (rounded >= 100 || rounded <= -100) return null;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+interface PostgrestLikeError {
+  code?: string;
+  message?: string;
+  details?: string | null;
+  hint?: string | null;
+}
+
+function redactPiiFromDbText(value: string | null | undefined): string | null {
+  if (!value) return null;
+  return value
+    .replace(
+      /Key\s+\(([^)]+)\)=\(([^)]*)\)/gi,
+      (_match, cols: string) => `Key (${cols})=([REDACTED])`
+    )
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[REDACTED_EMAIL]")
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, "[REDACTED_DATE]")
+    .replace(/\b(?:\d{9}[VX]|\d{12})\b/gi, "[REDACTED_NIC]");
+}
+
+function mapStudentDbError(
+  operation: "read" | "create" | "update" | "delete",
+  error: PostgrestLikeError
+): NextResponse {
+  console.error(`[admin/students] Failed to ${operation} student:`, {
+    code: error.code ?? null,
+    message: redactPiiFromDbText(error.message),
+    details: redactPiiFromDbText(error.details),
+    hint: redactPiiFromDbText(error.hint),
+  });
+
+  switch (error.code) {
+    case "23505": {
+      const combined = `${error.message ?? ""} ${error.details ?? ""}`.toLowerCase();
+      let message =
+        "A student with that registration number, student ID, NIC, email, or index already exists.";
+      if (combined.includes("registration_number")) {
+        message = "A student with that registration number already exists.";
+      } else if (combined.includes("student_id")) {
+        message = "A student with that student ID already exists.";
+      } else if (combined.includes("nic_normalized")) {
+        message = "A student with that NIC / National ID already exists.";
+      } else if (combined.includes("index_number")) {
+        message = "A student with that index number already exists.";
+      } else if (combined.includes("email")) {
+        message = "A student with that email address already exists.";
+      }
+      return NextResponse.json({ error: message }, { status: 409 });
+    }
+    case "23503":
+      return NextResponse.json({ error: "Invalid department selection." }, { status: 400 });
+    case "23502":
+      return NextResponse.json({ error: "A required student field is missing." }, { status: 400 });
+    case "23514":
+      return NextResponse.json(
+        { error: "Invalid value for one or more student fields." },
+        { status: 400 }
+      );
+    case "22P02":
+      return NextResponse.json(
+        { error: "Invalid format for one or more student fields." },
+        { status: 400 }
+      );
+    case "22003":
+      return NextResponse.json(
+        { error: "Numeric value out of range (Z-Score must be between -99.9999 and 99.9999)." },
+        { status: 400 }
+      );
+    case "42501":
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    case "PGRST116":
+      return NextResponse.json({ error: "Student not found" }, { status: 404 });
+    default: {
+      const fallbackByOp: Record<typeof operation, string> = {
+        read: "Failed to load students.",
+        create: "Failed to register student.",
+        update: "Failed to update student.",
+        delete: "Failed to delete student.",
+      };
+      return NextResponse.json({ error: fallbackByOp[operation] }, { status: 500 });
+    }
+  }
+}
+
+function areJsonRecordsEqual(
+  a: Record<string, Json>,
+  b: Record<string, Json>
+): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (a[key] !== b[key]) return false;
+  }
+  return true;
 }
 
 function stripSensitiveAuditFields(
@@ -204,7 +341,14 @@ function stripSensitiveAuditFields(
 ): Record<string, Json | undefined> {
   const sanitized: Record<string, Json | undefined> = {};
   for (const [key, value] of Object.entries(record)) {
-    if (key === "nic_normalized" || key === "date_of_birth") continue;
+    if (
+      key === "nic_normalized" ||
+      key === "date_of_birth" ||
+      key === "search_text" ||
+      key === "department"
+    ) {
+      continue;
+    }
     sanitized[key] = value as Json | undefined;
   }
   return sanitized;
@@ -253,6 +397,17 @@ export async function GET(request: Request) {
     return createRateLimitResponse(rl);
   }
 
+  const scope = getDepartmentScope(ctx);
+  if (scope.scoped && scope.missingAssignment) {
+    return NextResponse.json(
+      {
+        error:
+          "No department is assigned to your Department Representative account. Contact a Super Admin.",
+      },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const { searchParams } = new URL(request.url);
   const rawPage = Number(searchParams.get("page") ?? "1");
   const rawLimit = Number(searchParams.get("limit") ?? String(DEFAULT_PAGE_SIZE));
@@ -273,6 +428,22 @@ export async function GET(request: Request) {
   const sortParam = searchParams.get("sort");
   const dirParam = searchParams.get("dir");
 
+  if (scope.scoped && deptParam && deptParam !== "all") {
+    if (!z.string().uuid().safeParse(deptParam).success) {
+      return NextResponse.json(
+        { error: "Invalid department filter" },
+        { status: 400, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    const deptScope = enforceDepartmentScope(ctx, deptParam);
+    if (!deptScope.ok) {
+      return NextResponse.json(
+        { error: deptScope.error },
+        { status: deptScope.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+  }
+
   const sortField: SortField = ALLOWED_SORT_FIELDS.includes(sortParam as SortField)
     ? (sortParam as SortField)
     : "registration_number";
@@ -290,7 +461,9 @@ export async function GET(request: Request) {
   ) {
     query = query.eq("status", statusParam as (typeof STUDENT_STATUSES)[number]);
   }
-  if (deptParam && deptParam !== "all" && z.string().uuid().safeParse(deptParam).success) {
+  if (scope.scoped && scope.departmentId) {
+    query = query.eq("department_id", scope.departmentId);
+  } else if (deptParam && deptParam !== "all" && z.string().uuid().safeParse(deptParam).success) {
     query = query.eq("department_id", deptParam);
   }
   if (districtParam && districtParam !== "all") {
@@ -336,11 +509,7 @@ export async function GET(request: Request) {
   const { data, count, error } = await query.range(from, to);
 
   if (error) {
-    console.error("[admin/students] Failed to list students:", error.message);
-    if (error.code === "42501") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    return NextResponse.json({ error: "Failed to load students." }, { status: 500 });
+    return mapStudentDbError("read", error);
   }
 
   return NextResponse.json(
@@ -385,8 +554,20 @@ export async function POST(request: Request) {
   }
 
   const d = parsed.data;
-  const normalizedNic = d.nic_normalized ? normalizeNicValue(d.nic_normalized) : null;
-  const normalizedDob = d.date_of_birth ? normalizeDateValue(d.date_of_birth) : null;
+  const deptScope = enforceDepartmentScope(ctx, d.department_id);
+  if (!deptScope.ok) {
+    return NextResponse.json(
+      { error: deptScope.error },
+      { status: deptScope.status, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  const normalizedNic = normalizeOptionalText(d.nic_normalized)
+    ? normalizeNicValue(d.nic_normalized)
+    : null;
+  const normalizedDob = normalizeOptionalText(d.date_of_birth)
+    ? normalizeDateValue(d.date_of_birth)
+    : null;
   const normalizedEmail = normalizeOptionalText(d.email)?.toLowerCase() ?? null;
   const normalizedStudentId = normalizeOptionalText(d.student_id)?.toUpperCase() ?? null;
 
@@ -400,7 +581,7 @@ export async function POST(request: Request) {
     email: normalizedEmail,
     nic_normalized: normalizedNic,
     date_of_birth: normalizedDob,
-    gender: d.gender ? normalizeGenderValue(d.gender) : null,
+    gender: normalizeOptionalText(d.gender) ? normalizeGenderValue(d.gender) : null,
     district: normalizeOptionalText(d.district),
     school: normalizeOptionalText(d.school),
     z_score: normalizeOptionalZScore(d.z_score),
@@ -409,12 +590,12 @@ export async function POST(request: Request) {
     personal_email: normalizeOptionalText(d.personal_email)?.toLowerCase() ?? null,
     guardian_name: normalizeOptionalText(d.guardian_name),
     guardian_phone: normalizeOptionalText(d.guardian_phone),
-    department_id: d.department_id || null,
+    department_id: deptScope.departmentId,
     status: d.status,
     verification_status:
       d.verification_status ??
       (d.status === "pending_verification" ? "pending" : "verified"),
-    bio: d.bio,
+    bio: d.bio ?? "",
     address: normalizeOptionalText(d.address),
     emergency_contact: normalizeOptionalText(d.emergency_contact),
     custom_fields: sanitizeCustomFields(d.custom_fields),
@@ -428,23 +609,7 @@ export async function POST(request: Request) {
     .single();
 
   if (error) {
-    console.error("[admin/students] Failed to create student:", error.message);
-    if (error.code === "23505") {
-      return NextResponse.json(
-        {
-          error:
-            "A student with that registration number, student ID, NIC, email, or index already exists.",
-        },
-        { status: 409 }
-      );
-    }
-    if (error.code === "42501") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    if (error.code === "23503") {
-      return NextResponse.json({ error: "Invalid department selection." }, { status: 400 });
-    }
-    return NextResponse.json({ error: "Failed to register student." }, { status: 500 });
+    return mapStudentDbError("create", error);
   }
 
   await recordAuditLog({
@@ -505,102 +670,194 @@ export async function PATCH(request: Request) {
 
   const { data: existing, error: readErr } = await admin
     .from("students")
-    .select(
-      "id, registration_number, student_id, index_number, name_with_initials, full_name, good_name, email, gender, district, school, z_score, phone, whatsapp, personal_email, guardian_name, guardian_phone, department_id, status, verification_status, address, emergency_contact, custom_fields"
-    )
+    .select("*, department:departments(*)")
     .eq("id", id)
     .maybeSingle();
 
   if (readErr) {
-    console.error("[admin/students] Failed to read student for update:", readErr.message);
-    return NextResponse.json({ error: "Failed to load student record." }, { status: 500 });
+    return mapStudentDbError("read", readErr);
   }
   if (!existing) {
     return NextResponse.json({ error: "Student not found" }, { status: 404 });
   }
 
+  if (!canAccessDepartmentResource(ctx, existing.department_id)) {
+    return NextResponse.json(
+      { error: "Department Representatives can only update students in their assigned department." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const updatePayload: Database["public"]["Tables"]["students"]["Update"] = {};
   if (fields.registration_number !== undefined) {
-    updatePayload.registration_number = fields.registration_number.toUpperCase();
+    const nextReg = fields.registration_number.toUpperCase();
+    if (nextReg !== existing.registration_number) {
+      updatePayload.registration_number = nextReg;
+    }
   }
   if (fields.student_id !== undefined) {
-    updatePayload.student_id = normalizeOptionalText(fields.student_id)?.toUpperCase() ?? null;
+    const nextSid = normalizeOptionalText(fields.student_id)?.toUpperCase() ?? null;
+    if (nextSid !== (existing.student_id ?? null)) {
+      updatePayload.student_id = nextSid;
+    }
   }
   if (fields.index_number !== undefined) {
-    updatePayload.index_number = normalizeOptionalText(fields.index_number);
+    const nextIdx = normalizeOptionalText(fields.index_number);
+    if (nextIdx !== (existing.index_number ?? null)) {
+      updatePayload.index_number = nextIdx;
+    }
   }
   if (fields.name_with_initials !== undefined) {
-    updatePayload.name_with_initials = normalizeOptionalText(fields.name_with_initials);
+    const nextNwi = normalizeOptionalText(fields.name_with_initials);
+    if (nextNwi !== (existing.name_with_initials ?? null)) {
+      updatePayload.name_with_initials = nextNwi;
+    }
   }
   if (fields.full_name !== undefined) {
-    updatePayload.full_name = fields.full_name;
+    if (fields.full_name !== existing.full_name) {
+      updatePayload.full_name = fields.full_name;
+    }
   }
   if (fields.good_name !== undefined) {
-    updatePayload.good_name = normalizeOptionalText(fields.good_name);
+    const nextGood = normalizeOptionalText(fields.good_name);
+    if (nextGood !== (existing.good_name ?? null)) {
+      updatePayload.good_name = nextGood;
+    }
   }
   if (fields.email !== undefined) {
-    updatePayload.email = normalizeOptionalText(fields.email)?.toLowerCase() ?? null;
+    const nextEmail = normalizeOptionalText(fields.email)?.toLowerCase() ?? null;
+    if (nextEmail !== (existing.email ?? null)) {
+      updatePayload.email = nextEmail;
+    }
   }
   if (fields.nic_normalized !== undefined) {
-    updatePayload.nic_normalized = fields.nic_normalized
+    const nextNic = normalizeOptionalText(fields.nic_normalized)
       ? normalizeNicValue(fields.nic_normalized)
       : null;
+    if (nextNic !== (existing.nic_normalized ?? null)) {
+      updatePayload.nic_normalized = nextNic;
+    }
   }
   if (fields.date_of_birth !== undefined) {
-    updatePayload.date_of_birth = fields.date_of_birth
+    const nextDob = normalizeOptionalText(fields.date_of_birth)
       ? normalizeDateValue(fields.date_of_birth)
       : null;
+    if (nextDob !== (existing.date_of_birth ?? null)) {
+      updatePayload.date_of_birth = nextDob;
+    }
   }
   if (fields.gender !== undefined) {
-    updatePayload.gender = fields.gender ? normalizeGenderValue(fields.gender) : null;
+    const nextGender = normalizeOptionalText(fields.gender)
+      ? normalizeGenderValue(fields.gender)
+      : null;
+    if (nextGender !== (existing.gender ?? null)) {
+      updatePayload.gender = nextGender;
+    }
   }
   if (fields.district !== undefined) {
-    updatePayload.district = normalizeOptionalText(fields.district);
+    const nextDistrict = normalizeOptionalText(fields.district);
+    if (nextDistrict !== (existing.district ?? null)) {
+      updatePayload.district = nextDistrict;
+    }
   }
   if (fields.school !== undefined) {
-    updatePayload.school = normalizeOptionalText(fields.school);
+    const nextSchool = normalizeOptionalText(fields.school);
+    if (nextSchool !== (existing.school ?? null)) {
+      updatePayload.school = nextSchool;
+    }
   }
   if (fields.z_score !== undefined) {
-    updatePayload.z_score = normalizeOptionalZScore(fields.z_score);
+    const nextZ = normalizeOptionalZScore(fields.z_score);
+    const existingZ =
+      existing.z_score !== null && existing.z_score !== undefined
+        ? normalizeOptionalZScore(Number(existing.z_score))
+        : null;
+    if (nextZ !== existingZ) {
+      updatePayload.z_score = nextZ;
+    }
   }
   if (fields.phone !== undefined) {
-    updatePayload.phone = normalizeOptionalText(fields.phone);
+    const nextPhone = normalizeOptionalText(fields.phone);
+    if (nextPhone !== (existing.phone ?? null)) {
+      updatePayload.phone = nextPhone;
+    }
   }
   if (fields.whatsapp !== undefined) {
-    updatePayload.whatsapp = normalizeOptionalText(fields.whatsapp);
+    const nextWhatsapp = normalizeOptionalText(fields.whatsapp);
+    if (nextWhatsapp !== (existing.whatsapp ?? null)) {
+      updatePayload.whatsapp = nextWhatsapp;
+    }
   }
   if (fields.personal_email !== undefined) {
-    updatePayload.personal_email =
+    const nextPersonalEmail =
       normalizeOptionalText(fields.personal_email)?.toLowerCase() ?? null;
+    if (nextPersonalEmail !== (existing.personal_email ?? null)) {
+      updatePayload.personal_email = nextPersonalEmail;
+    }
   }
   if (fields.guardian_name !== undefined) {
-    updatePayload.guardian_name = normalizeOptionalText(fields.guardian_name);
+    const nextGuardianName = normalizeOptionalText(fields.guardian_name);
+    if (nextGuardianName !== (existing.guardian_name ?? null)) {
+      updatePayload.guardian_name = nextGuardianName;
+    }
   }
   if (fields.guardian_phone !== undefined) {
-    updatePayload.guardian_phone = normalizeOptionalText(fields.guardian_phone);
+    const nextGuardianPhone = normalizeOptionalText(fields.guardian_phone);
+    if (nextGuardianPhone !== (existing.guardian_phone ?? null)) {
+      updatePayload.guardian_phone = nextGuardianPhone;
+    }
   }
   if (fields.department_id !== undefined) {
-    updatePayload.department_id = fields.department_id || null;
+    const deptScope = enforceDepartmentScope(ctx, fields.department_id);
+    if (!deptScope.ok) {
+      return NextResponse.json(
+        { error: deptScope.error },
+        { status: deptScope.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+    if (deptScope.departmentId !== (existing.department_id ?? null)) {
+      updatePayload.department_id = deptScope.departmentId;
+    }
   }
-  if (fields.status !== undefined) {
+  if (fields.status !== undefined && fields.status !== existing.status) {
     updatePayload.status = fields.status;
   }
-  if (fields.verification_status !== undefined) {
+  if (
+    fields.verification_status !== undefined &&
+    fields.verification_status !== existing.verification_status
+  ) {
     updatePayload.verification_status = fields.verification_status;
   }
   if (fields.bio !== undefined) {
-    updatePayload.bio = fields.bio;
+    const nextBio = fields.bio ?? "";
+    if (nextBio !== (existing.bio ?? "")) {
+      updatePayload.bio = nextBio;
+    }
   }
   if (fields.address !== undefined) {
-    updatePayload.address = normalizeOptionalText(fields.address);
+    const nextAddress = normalizeOptionalText(fields.address);
+    if (nextAddress !== (existing.address ?? null)) {
+      updatePayload.address = nextAddress;
+    }
   }
   if (fields.emergency_contact !== undefined) {
-    updatePayload.emergency_contact = normalizeOptionalText(fields.emergency_contact);
+    const nextEmergency = normalizeOptionalText(fields.emergency_contact);
+    if (nextEmergency !== (existing.emergency_contact ?? null)) {
+      updatePayload.emergency_contact = nextEmergency;
+    }
   }
   if (fields.custom_fields !== undefined) {
-    updatePayload.custom_fields = sanitizeCustomFields(
-      fields.custom_fields,
-      (existing.custom_fields ?? {}) as Record<string, Json>
+    const existingCustom = (existing.custom_fields ?? {}) as Record<string, Json>;
+    const mergedCustom = sanitizeCustomFields(fields.custom_fields, existingCustom);
+    if (!areJsonRecordsEqual(mergedCustom, existingCustom)) {
+      updatePayload.custom_fields = mergedCustom;
+    }
+  }
+
+  if (Object.keys(updatePayload).length === 0) {
+    return NextResponse.json(
+      { ok: true, student: existing },
+      { headers: { "Cache-Control": "no-store" } }
     );
   }
 
@@ -612,20 +869,7 @@ export async function PATCH(request: Request) {
     .single();
 
   if (error) {
-    console.error("[admin/students] Failed to update student:", error.message);
-    if (error.code === "23505") {
-      return NextResponse.json(
-        {
-          error:
-            "A student with that registration number, student ID, NIC, email, or index already exists.",
-        },
-        { status: 409 }
-      );
-    }
-    if (error.code === "23503") {
-      return NextResponse.json({ error: "Invalid department selection." }, { status: 400 });
-    }
-    return NextResponse.json({ error: "Failed to update student." }, { status: 500 });
+    return mapStudentDbError("update", error);
   }
 
   await recordAuditLog({
@@ -683,6 +927,25 @@ export async function DELETE(request: Request) {
   }
 
   const admin = createAdminClient();
+  const { data: existing, error: readErr } = await admin
+    .from("students")
+    .select("id, registration_number, email, department_id")
+    .eq("id", parsed.data.id)
+    .maybeSingle();
+
+  if (readErr) {
+    return mapStudentDbError("read", readErr);
+  }
+  if (!existing) {
+    return NextResponse.json({ error: "Student not found" }, { status: 404 });
+  }
+  if (!canAccessDepartmentResource(ctx, existing.department_id)) {
+    return NextResponse.json(
+      { error: "Department Representatives can only delete students in their assigned department." },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const { data: deleted, error } = await admin
     .from("students")
     .delete()
@@ -691,8 +954,7 @@ export async function DELETE(request: Request) {
     .maybeSingle();
 
   if (error) {
-    console.error("[admin/students] Failed to delete student:", error.message);
-    return NextResponse.json({ error: "Failed to delete student." }, { status: 500 });
+    return mapStudentDbError("delete", error);
   }
   if (!deleted) {
     return NextResponse.json({ error: "Student not found" }, { status: 404 });

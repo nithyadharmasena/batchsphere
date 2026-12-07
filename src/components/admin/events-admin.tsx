@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatDateTime } from "@/lib/utils";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import type { ContentVisibilityStatus } from "@/types/database";
 
 const ALL_DEPARTMENTS_SENTINEL = "__all__";
@@ -44,6 +45,8 @@ function visibilityBadgeVariant(status: ContentVisibilityStatus) {
 export function EventsAdminManager({
   events,
   departments = [],
+  isDepartmentScoped = false,
+  assignedDepartment = null,
 }: {
   userId: string;
   events: Array<{
@@ -58,8 +61,12 @@ export function EventsAdminManager({
     event_registrations?: Array<{ id: string }>;
   }>;
   departments?: Array<{ id: string; code: string; name: string }>;
+  isDepartmentScoped?: boolean;
+  assignedDepartment?: { id: string; code: string; name: string } | null;
 }) {
   const router = useRouter();
+  const assignedDepartmentId = assignedDepartment?.id ?? null;
+  const scopeMissing = isDepartmentScoped && !assignedDepartmentId;
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
   const [location, setLocation] = React.useState("");
@@ -68,9 +75,15 @@ export function EventsAdminManager({
   const [eventType, setEventType] = React.useState("meeting");
   const [visibilityStatus, setVisibilityStatus] =
     React.useState<ContentVisibilityStatus>("published");
-  const [targetDeptId, setTargetDeptId] = React.useState("");
+  const [targetDeptId, setTargetDeptId] = React.useState(assignedDepartmentId ?? "");
   const [submitting, setSubmitting] = React.useState(false);
   const [busyId, setBusyId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (isDepartmentScoped) {
+      setTargetDeptId(assignedDepartmentId ?? "");
+    }
+  }, [isDepartmentScoped, assignedDepartmentId]);
 
   const deptById = React.useMemo(
     () => new Map(departments.map((d) => [d.id, d])),
@@ -79,7 +92,7 @@ export function EventsAdminManager({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || scopeMissing) return;
 
     const startMs = new Date(startTime).getTime();
     const endMs = new Date(endTime).getTime();
@@ -90,6 +103,7 @@ export function EventsAdminManager({
 
     setSubmitting(true);
     try {
+      const effectiveDeptId = isDepartmentScoped ? assignedDepartmentId : targetDeptId || null;
       const res = await fetch("/api/admin/events", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -102,7 +116,7 @@ export function EventsAdminManager({
           end_time: new Date(endMs).toISOString(),
           registration_required: true,
           visibility_status: visibilityStatus,
-          target_department_id: targetDeptId || null,
+          target_department_id: effectiveDeptId,
         }),
       });
       if (!res.ok) {
@@ -113,6 +127,10 @@ export function EventsAdminManager({
       toast.success(
         visibilityStatus === "published" ? "Event scheduled" : "Event saved"
       );
+      triggerSuccessFeedback({
+        title: visibilityStatus === "published" ? "Event Scheduled" : "Event Saved",
+        description: title.trim(),
+      });
       setTitle("");
       setDescription("");
       setLocation("");
@@ -120,7 +138,7 @@ export function EventsAdminManager({
       setEndTime("");
       setEventType("meeting");
       setVisibilityStatus("published");
-      setTargetDeptId("");
+      setTargetDeptId(isDepartmentScoped ? assignedDepartmentId ?? "" : "");
       router.refresh();
     } catch {
       toast.error("Network error while scheduling event");
@@ -150,6 +168,10 @@ export function EventsAdminManager({
         return;
       }
       toast.success("Event visibility updated");
+      triggerSuccessFeedback({
+        title: "Event Updated",
+        description: "Visibility and targeting settings saved.",
+      });
       router.refresh();
     } catch {
       toast.error("Network error while updating event");
@@ -290,28 +312,40 @@ export function EventsAdminManager({
               >
                 Target Audience
               </label>
-              <Select
-                value={targetDeptId || ALL_DEPARTMENTS_SENTINEL}
-                onValueChange={(value) =>
-                  setTargetDeptId(value === ALL_DEPARTMENTS_SENTINEL ? "" : value)
-                }
-              >
-                <SelectTrigger id="event-target-department">
-                  <SelectValue placeholder="All Departments" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>All Departments</SelectItem>
-                  {departments.map((d) => (
-                    <SelectItem key={d.id} value={d.id}>
-                      {d.code} — {d.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {isDepartmentScoped ? (
+                <div
+                  id="event-target-department"
+                  className="flex h-9 items-center rounded-md border border-border/70 bg-muted/40 px-3 text-xs font-medium text-foreground"
+                >
+                  Scoped to:{" "}
+                  {assignedDepartment
+                    ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                    : "Unassigned Department"}
+                </div>
+              ) : (
+                <Select
+                  value={targetDeptId || ALL_DEPARTMENTS_SENTINEL}
+                  onValueChange={(value) =>
+                    setTargetDeptId(value === ALL_DEPARTMENTS_SENTINEL ? "" : value)
+                  }
+                >
+                  <SelectTrigger id="event-target-department">
+                    <SelectValue placeholder="All Departments" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>All Departments</SelectItem>
+                    {departments.map((d) => (
+                      <SelectItem key={d.id} value={d.id}>
+                        {d.code} — {d.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div className="flex items-end">
-              <Button type="submit" className="w-full sm:w-auto" disabled={submitting}>
+              <Button type="submit" className="w-full sm:w-auto" disabled={submitting || scopeMissing}>
                 <Plus className="h-3.5 w-3.5" /> {submitting ? "Creating..." : "Create Event"}
               </Button>
             </div>
@@ -415,33 +449,42 @@ export function EventsAdminManager({
                       </SelectContent>
                     </Select>
 
-                    <Select
-                      value={ev.target_department_id || ALL_DEPARTMENTS_SENTINEL}
-                      disabled={busyId === ev.id}
-                      onValueChange={(value) =>
-                        void handlePatch(ev.id, {
-                          target_department_id:
-                            value === ALL_DEPARTMENTS_SENTINEL ? null : value,
-                        })
-                      }
-                    >
-                      <SelectTrigger
-                        aria-label={`Target department for ${ev.title}`}
-                        className="h-8 text-xs"
+                    {isDepartmentScoped ? (
+                      <div className="flex h-8 items-center rounded-md border border-border/70 bg-muted/40 px-2.5 text-xs font-medium text-foreground">
+                        Scoped to:{" "}
+                        {assignedDepartment
+                          ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                          : "Unassigned"}
+                      </div>
+                    ) : (
+                      <Select
+                        value={ev.target_department_id || ALL_DEPARTMENTS_SENTINEL}
+                        disabled={busyId === ev.id}
+                        onValueChange={(value) =>
+                          void handlePatch(ev.id, {
+                            target_department_id:
+                              value === ALL_DEPARTMENTS_SENTINEL ? null : value,
+                          })
+                        }
                       >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>
-                          All Departments
-                        </SelectItem>
-                        {departments.map((d) => (
-                          <SelectItem key={d.id} value={d.id}>
-                            {d.code} — {d.name}
+                        <SelectTrigger
+                          aria-label={`Target department for ${ev.title}`}
+                          className="h-8 text-xs"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={ALL_DEPARTMENTS_SENTINEL}>
+                            All Departments
                           </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                          {departments.map((d) => (
+                            <SelectItem key={d.id} value={d.id}>
+                              {d.code} — {d.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
                   </div>
                 </CardContent>
               </Card>

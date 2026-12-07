@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission, hasPermission } from "@/lib/auth/permissions";
+import { getDepartmentScope } from "@/lib/auth/department-scope";
 import { escapeLikePattern } from "@/lib/auth/redirects";
 import { StudentsManager } from "@/components/admin/students-manager";
 import type {
@@ -75,6 +76,28 @@ export default async function AdminStudentsPage({
   }>;
 }) {
   const ctx = await requirePermission("students.view");
+  const deptScope = getDepartmentScope(ctx);
+
+  if (deptScope.scoped && deptScope.missingAssignment) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Student Directory</h1>
+          <p className="text-sm text-muted-foreground">
+            Department-scoped student directory, search, and profile management.
+          </p>
+        </div>
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-300"
+        >
+          No department is assigned to your Department Representative account. Please contact a
+          Super Admin to assign your department before accessing student records.
+        </div>
+      </div>
+    );
+  }
+
   const sp = await searchParams;
 
   const parsedPage = Number.parseInt(sp.page ?? "1", 10);
@@ -82,8 +105,10 @@ export default async function AdminStudentsPage({
   const searchQuery = (sp.q ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
   const parsedStatus = studentStatusFilterSchema.safeParse(sp.status);
   const statusFilter: "all" | StudentStatus = parsedStatus.success ? parsedStatus.data : "all";
-  const deptFilter =
+  const requestedDeptFilter =
     sp.dept && sp.dept !== "all" && uuidSchema.safeParse(sp.dept).success ? sp.dept : "all";
+  const deptFilter =
+    deptScope.scoped && deptScope.departmentId ? deptScope.departmentId : requestedDeptFilter;
   const districtFilter =
     sp.district && sp.district !== "all" ? sp.district.trim().slice(0, 100) : "all";
   const genderFilter =
@@ -153,6 +178,15 @@ export default async function AdminStudentsPage({
   const from = (page - 1) * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
 
+  let facetQuery = supabase
+    .from("students")
+    .select("district, gender")
+    .or("district.not.is.null,gender.not.is.null")
+    .limit(2000);
+  if (deptScope.scoped && deptScope.departmentId) {
+    facetQuery = facetQuery.eq("department_id", deptScope.departmentId);
+  }
+
   const [
     { data: students, count, error: studentsError },
     { data: departments },
@@ -178,11 +212,7 @@ export default async function AdminStudentsPage({
     canImportExport
       ? supabase.from("student_import_mappings").select("*").order("name", { ascending: true })
       : Promise.resolve({ data: [] as StudentImportMapping[] }),
-    supabase
-      .from("students")
-      .select("district, gender")
-      .or("district.not.is.null,gender.not.is.null")
-      .limit(2000),
+    facetQuery,
   ]);
 
   const districtSet = new Set<string>();
@@ -242,6 +272,8 @@ export default async function AdminStudentsPage({
         >}
         canEdit={canEdit}
         canImportExport={canImportExport}
+        isDepartmentScoped={deptScope.scoped}
+        assignedDepartmentId={deptScope.departmentId}
         totalCount={count ?? (students?.length ?? 0)}
         currentPage={page}
         pageSize={PAGE_SIZE}

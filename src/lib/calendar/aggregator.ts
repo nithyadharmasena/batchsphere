@@ -1,4 +1,4 @@
-export type CalendarSourceType = "event" | "survey" | "announcement";
+export type CalendarSourceType = "event" | "survey" | "announcement" | "task";
 
 export type EventTypeValue =
   | "meeting"
@@ -9,6 +9,12 @@ export type EventTypeValue =
   | "deadline";
 
 export type EventStatusValue = "upcoming" | "ongoing" | "completed" | "cancelled";
+
+export interface DepartmentOption {
+  id: string;
+  code: string;
+  name: string;
+}
 
 export interface RepresentativeOption {
   id: string;
@@ -48,10 +54,15 @@ export interface RawCalendarEvent {
   meeting_url: string | null;
   start_time: string;
   end_time: string;
+  all_day?: boolean;
   status: string;
+  visibility_status?: string;
+  target_department_id?: string | null;
   responsible_rep_id?: string | null;
   attachment_document_id?: string | null;
 }
+
+export type CalendarEventInput = RawCalendarEvent;
 
 export interface RawCalendarSurvey {
   id: string;
@@ -59,6 +70,7 @@ export interface RawCalendarSurvey {
   description: string;
   status: string;
   closes_at: string | null;
+  target_department_id?: string | null;
 }
 
 export interface RawCalendarAnnouncement {
@@ -68,6 +80,17 @@ export interface RawCalendarAnnouncement {
   category: string;
   priority: string;
   expires_at: string | null;
+  target_department_id?: string | null;
+}
+
+export interface RawCalendarTask {
+  id: string;
+  title: string;
+  description: string;
+  priority: string;
+  due_date: string | null;
+  visibility_status?: string;
+  target_department_id?: string | null;
 }
 
 export interface CalendarItem {
@@ -79,10 +102,13 @@ export interface CalendarItem {
   category: string;
   startAt: string;
   endAt: string;
+  allDay: boolean;
   dateKey: string;
   venue: string | null;
   meetingUrl: string | null;
   status: string;
+  targetDepartmentId: string | null;
+  targetDepartmentCode: string | null;
   responsibleRepId: string | null;
   responsibleRepName: string | null;
   attachmentDocumentId: string | null;
@@ -336,8 +362,10 @@ export function aggregateCoordinationCalendarItems(params: {
   events: RawCalendarEvent[];
   surveys: RawCalendarSurvey[];
   announcements: RawCalendarAnnouncement[];
+  tasks?: RawCalendarTask[];
   repById?: Map<string, RepresentativeOption>;
   docById?: Map<string, DocumentAttachmentOption>;
+  deptById?: Map<string, DepartmentOption>;
   timeZone?: string;
   now?: Date;
 }): CalendarItem[] {
@@ -345,6 +373,7 @@ export function aggregateCoordinationCalendarItems(params: {
   const nowMs = (params.now ?? new Date()).getTime();
   const repById = params.repById ?? new Map<string, RepresentativeOption>();
   const docById = params.docById ?? new Map<string, DocumentAttachmentOption>();
+  const deptById = params.deptById ?? new Map<string, DepartmentOption>();
 
   const byUid = new Map<string, CalendarItem>();
 
@@ -362,6 +391,7 @@ export function aggregateCoordinationCalendarItems(params: {
 
     const rep = ev.responsible_rep_id ? repById.get(ev.responsible_rep_id) : undefined;
     const doc = ev.attachment_document_id ? docById.get(ev.attachment_document_id) : undefined;
+    const dept = ev.target_department_id ? deptById.get(ev.target_department_id) : undefined;
 
     byUid.set(uid, {
       uid,
@@ -372,10 +402,13 @@ export function aggregateCoordinationCalendarItems(params: {
       category: ev.event_type,
       startAt: ev.start_time,
       endAt: ev.end_time,
+      allDay: Boolean(ev.all_day),
       dateKey: getDateKeyInTimeZone(ev.start_time, timeZone),
       venue: ev.location ?? null,
       meetingUrl: ev.meeting_url ?? null,
       status: ev.status,
+      targetDepartmentId: ev.target_department_id ?? null,
+      targetDepartmentCode: dept?.code ?? null,
       responsibleRepId: ev.responsible_rep_id ?? null,
       responsibleRepName: rep?.fullName ?? null,
       attachmentDocumentId: ev.attachment_document_id ?? null,
@@ -397,6 +430,9 @@ export function aggregateCoordinationCalendarItems(params: {
       targetIso: survey.closes_at,
       nowMs,
     });
+    const dept = survey.target_department_id
+      ? deptById.get(survey.target_department_id)
+      : undefined;
 
     byUid.set(uid, {
       uid,
@@ -407,10 +443,13 @@ export function aggregateCoordinationCalendarItems(params: {
       category: "survey",
       startAt: survey.closes_at,
       endAt: survey.closes_at,
+      allDay: false,
       dateKey: getDateKeyInTimeZone(survey.closes_at, timeZone),
       venue: null,
       meetingUrl: null,
       status: survey.status,
+      targetDepartmentId: survey.target_department_id ?? null,
+      targetDepartmentCode: dept?.code ?? null,
       responsibleRepId: null,
       responsibleRepName: null,
       attachmentDocumentId: null,
@@ -432,6 +471,9 @@ export function aggregateCoordinationCalendarItems(params: {
       targetIso: ann.expires_at,
       nowMs,
     });
+    const dept = ann.target_department_id
+      ? deptById.get(ann.target_department_id)
+      : undefined;
 
     byUid.set(uid, {
       uid,
@@ -442,10 +484,13 @@ export function aggregateCoordinationCalendarItems(params: {
       category: "announcement",
       startAt: ann.expires_at,
       endAt: ann.expires_at,
+      allDay: false,
       dateKey: getDateKeyInTimeZone(ann.expires_at, timeZone),
       venue: null,
       meetingUrl: null,
       status: ann.priority,
+      targetDepartmentId: ann.target_department_id ?? null,
+      targetDepartmentCode: dept?.code ?? null,
       responsibleRepId: null,
       responsibleRepName: null,
       attachmentDocumentId: null,
@@ -453,6 +498,48 @@ export function aggregateCoordinationCalendarItems(params: {
       isDeadline: false,
       ...flags,
       href: "/admin/announcements",
+    });
+  }
+
+  for (const task of params.tasks ?? []) {
+    if (!task.due_date) continue;
+    const uid = `task:${task.id}`;
+    if (byUid.has(uid)) continue;
+
+    const status = task.visibility_status ?? "published";
+    const flags = computeDeadlineFlags({
+      isDeadline: true,
+      status: status === "archived" || status === "hidden" ? "closed" : status,
+      targetIso: task.due_date,
+      nowMs,
+    });
+    const dept = task.target_department_id
+      ? deptById.get(task.target_department_id)
+      : undefined;
+
+    byUid.set(uid, {
+      uid,
+      sourceType: "task",
+      sourceId: task.id,
+      title: `Task due: ${task.title}`,
+      description: task.description ?? "",
+      category: "task",
+      startAt: task.due_date,
+      endAt: task.due_date,
+      allDay: false,
+      dateKey: getDateKeyInTimeZone(task.due_date, timeZone),
+      venue: null,
+      meetingUrl: null,
+      status: task.priority,
+      targetDepartmentId: task.target_department_id ?? null,
+      targetDepartmentCode: dept?.code ?? null,
+      responsibleRepId: null,
+      responsibleRepName: null,
+      attachmentDocumentId: null,
+      attachmentTitle: null,
+      isDeadline: true,
+      ...flags,
+      href: "/admin/tasks",
     });
   }
 

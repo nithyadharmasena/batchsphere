@@ -50,6 +50,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CsvImportWizard } from "@/components/admin/csv-import-wizard";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import type {
   Department,
   Student,
@@ -88,6 +89,8 @@ interface Props {
   >;
   canEdit: boolean;
   canImportExport: boolean;
+  isDepartmentScoped?: boolean;
+  assignedDepartmentId?: string | null;
   totalCount?: number;
   currentPage?: number;
   pageSize?: number;
@@ -134,7 +137,7 @@ interface StudentFormState {
   custom_fields: Record<string, string>;
 }
 
-function createEmptyFormState(): StudentFormState {
+function createEmptyFormState(defaultDepartmentId = ""): StudentFormState {
   return {
     registration_number: "",
     student_id: "",
@@ -157,7 +160,7 @@ function createEmptyFormState(): StudentFormState {
     address: "",
     emergency_contact: "",
     bio: "",
-    department_id: "",
+    department_id: defaultDepartmentId,
     status: "active",
     verification_status: "verified",
     custom_fields: {},
@@ -277,6 +280,8 @@ export function StudentsManager({
   importHistory,
   canEdit,
   canImportExport,
+  isDepartmentScoped = false,
+  assignedDepartmentId = null,
   totalCount,
   currentPage = 1,
   pageSize = DEFAULT_PAGE_SIZE,
@@ -290,11 +295,13 @@ export function StudentsManager({
 }: Props) {
   const router = useRouter();
   const isServerPaginated = typeof totalCount === "number";
+  const lockedDepartmentId =
+    isDepartmentScoped && assignedDepartmentId ? assignedDepartmentId : null;
 
   const [students, setStudents] = React.useState<Student[]>(initialStudents);
   const [search, setSearch] = React.useState(initialSearch);
   const [statusFilter, setStatusFilter] = React.useState(initialStatus);
-  const [deptFilter, setDeptFilter] = React.useState(initialDept);
+  const [deptFilter, setDeptFilter] = React.useState(lockedDepartmentId ?? initialDept);
   const [districtFilter, setDistrictFilter] = React.useState(initialDistrict);
   const [genderFilter, setGenderFilter] = React.useState(initialGender);
   const [sortField, setSortField] = React.useState<StudentSortField>(initialSortField);
@@ -307,7 +314,9 @@ export function StudentsManager({
 
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingStudent, setEditingStudent] = React.useState<Student | null>(null);
-  const [formState, setFormState] = React.useState<StudentFormState>(createEmptyFormState);
+  const [formState, setFormState] = React.useState<StudentFormState>(() =>
+    createEmptyFormState(lockedDepartmentId ?? "")
+  );
   const [saving, setSaving] = React.useState(false);
 
   const [detailStudent, setDetailStudent] = React.useState<Student | null>(null);
@@ -359,7 +368,7 @@ export function StudentsManager({
       const nextPage = overrides.page ?? page;
       const nextQ = (overrides.q ?? search).trim().replace(/\s+/g, " ");
       const nextStatus = overrides.status ?? statusFilter;
-      const nextDept = overrides.dept ?? deptFilter;
+      const nextDept = lockedDepartmentId ?? (overrides.dept ?? deptFilter);
       const nextDistrict = overrides.district ?? districtFilter;
       const nextGender = overrides.gender ?? genderFilter;
       const nextSort = overrides.sort ?? sortField;
@@ -369,7 +378,7 @@ export function StudentsManager({
       if (nextPage > 1) params.set("page", String(nextPage));
       if (nextQ) params.set("q", nextQ);
       if (nextStatus !== "all") params.set("status", nextStatus);
-      if (nextDept !== "all") params.set("dept", nextDept);
+      if (!lockedDepartmentId && nextDept !== "all") params.set("dept", nextDept);
       if (nextDistrict !== "all") params.set("district", nextDistrict);
       if (nextGender !== "all") params.set("gender", nextGender);
       if (nextSort !== "registration_number") params.set("sort", nextSort);
@@ -380,6 +389,7 @@ export function StudentsManager({
     },
     [
       isServerPaginated,
+      lockedDepartmentId,
       page,
       search,
       statusFilter,
@@ -479,7 +489,7 @@ export function StudentsManager({
   const hasActiveFilters = Boolean(
     search.trim() ||
       statusFilter !== "all" ||
-      deptFilter !== "all" ||
+      (!lockedDepartmentId && deptFilter !== "all") ||
       districtFilter !== "all" ||
       genderFilter !== "all" ||
       sortField !== "registration_number" ||
@@ -489,7 +499,7 @@ export function StudentsManager({
   const handleClearAllFilters = () => {
     setSearch("");
     setStatusFilter("all");
-    setDeptFilter("all");
+    setDeptFilter(lockedDepartmentId ?? "all");
     setDistrictFilter("all");
     setGenderFilter("all");
     setSortField("registration_number");
@@ -498,7 +508,7 @@ export function StudentsManager({
     navigateWithParams({
       q: "",
       status: "all",
-      dept: "all",
+      dept: lockedDepartmentId ?? "all",
       district: "all",
       gender: "all",
       sort: "registration_number",
@@ -509,7 +519,7 @@ export function StudentsManager({
 
   const openCreateModal = () => {
     setEditingStudent(null);
-    setFormState(createEmptyFormState());
+    setFormState(createEmptyFormState(lockedDepartmentId ?? ""));
     setFormOpen(true);
   };
 
@@ -525,28 +535,6 @@ export function StudentsManager({
     setSaving(true);
 
     try {
-      const customPayload: Record<string, string | number | boolean | null> = {};
-      for (const def of customFields) {
-        const raw = (formState.custom_fields[def.key] ?? "").trim();
-        if (!raw) {
-          if (editingStudent) customPayload[def.key] = null;
-          continue;
-        }
-        if (def.field_type === "number") {
-          const num = Number(raw);
-          if (!Number.isFinite(num)) {
-            toast.error(`"${def.label}" must be a valid number.`);
-            setSaving(false);
-            return;
-          }
-          customPayload[def.key] = num;
-        } else if (def.field_type === "boolean") {
-          customPayload[def.key] = raw === "true";
-        } else {
-          customPayload[def.key] = raw;
-        }
-      }
-
       const zScoreTrimmed = formState.z_score.trim();
       let parsedZScore: number | null = null;
       if (zScoreTrimmed) {
@@ -556,37 +544,236 @@ export function StudentsManager({
           setSaving(false);
           return;
         }
-        parsedZScore = num;
+        const rounded = Math.round(num * 10000) / 10000;
+        if (rounded >= 100 || rounded <= -100) {
+          toast.error("Z-Score must be strictly between -100 and 100.");
+          setSaving(false);
+          return;
+        }
+        parsedZScore = Object.is(rounded, -0) ? 0 : rounded;
       }
 
-      const bodyPayload = {
-        ...(editingStudent ? { id: editingStudent.id } : {}),
-        registration_number: formState.registration_number.trim().toUpperCase(),
-        student_id: formState.student_id.trim().toUpperCase() || null,
-        index_number: formState.index_number.trim() || null,
-        name_with_initials: formState.name_with_initials.trim() || null,
-        full_name: formState.full_name.trim(),
-        good_name: formState.good_name.trim() || null,
-        email: formState.email.trim().toLowerCase() || null,
-        personal_email: formState.personal_email.trim().toLowerCase() || null,
-        nic_normalized: formState.nic_normalized.trim() || null,
-        date_of_birth: formState.date_of_birth.trim() || null,
-        gender: formState.gender.trim() || null,
-        district: formState.district.trim() || null,
-        school: formState.school.trim() || null,
-        z_score: parsedZScore,
-        phone: formState.phone.trim() || null,
-        whatsapp: formState.whatsapp.trim() || null,
-        guardian_name: formState.guardian_name.trim() || null,
-        guardian_phone: formState.guardian_phone.trim() || null,
-        address: formState.address.trim() || null,
-        emergency_contact: formState.emergency_contact.trim() || null,
-        bio: formState.bio,
-        department_id: formState.department_id || null,
-        status: formState.status,
-        verification_status: formState.verification_status,
-        custom_fields: customPayload,
-      };
+      const effectiveDepartmentId =
+        lockedDepartmentId ?? (formState.department_id || null);
+
+      let bodyPayload: Record<string, unknown>;
+
+      if (editingStudent) {
+        const changedFields: Record<string, unknown> = {};
+
+        const nextRegNo = formState.registration_number.trim().toUpperCase();
+        const prevRegNo = (editingStudent.registration_number ?? "").trim().toUpperCase();
+        if (nextRegNo !== prevRegNo) changedFields.registration_number = nextRegNo;
+
+        const nextStudentId = formState.student_id.trim().toUpperCase() || null;
+        const prevStudentId = (editingStudent.student_id ?? "").trim().toUpperCase() || null;
+        if (nextStudentId !== prevStudentId) changedFields.student_id = nextStudentId;
+
+        const nextIndexNo = formState.index_number.trim() || null;
+        const prevIndexNo = (editingStudent.index_number ?? "").trim() || null;
+        if (nextIndexNo !== prevIndexNo) changedFields.index_number = nextIndexNo;
+
+        const nextInitials = formState.name_with_initials.trim() || null;
+        const prevInitials = (editingStudent.name_with_initials ?? "").trim() || null;
+        if (nextInitials !== prevInitials) changedFields.name_with_initials = nextInitials;
+
+        const nextFullName = formState.full_name.trim();
+        const prevFullName = (editingStudent.full_name ?? "").trim();
+        if (nextFullName !== prevFullName) changedFields.full_name = nextFullName;
+
+        const nextGoodName = formState.good_name.trim() || null;
+        const prevGoodName = (editingStudent.good_name ?? "").trim() || null;
+        if (nextGoodName !== prevGoodName) changedFields.good_name = nextGoodName;
+
+        const nextEmail = formState.email.trim().toLowerCase() || null;
+        const prevEmail = (editingStudent.email ?? "").trim().toLowerCase() || null;
+        if (nextEmail !== prevEmail) changedFields.email = nextEmail;
+
+        const nextPersonalEmail = formState.personal_email.trim().toLowerCase() || null;
+        const prevPersonalEmail =
+          (editingStudent.personal_email ?? "").trim().toLowerCase() || null;
+        if (nextPersonalEmail !== prevPersonalEmail) {
+          changedFields.personal_email = nextPersonalEmail;
+        }
+
+        const nextNic = formState.nic_normalized.trim() || null;
+        const prevNic = (editingStudent.nic_normalized ?? "").trim() || null;
+        if (nextNic !== prevNic) changedFields.nic_normalized = nextNic;
+
+        const nextDob = formState.date_of_birth.trim() || null;
+        const prevDob = (editingStudent.date_of_birth ?? "").trim() || null;
+        if (nextDob !== prevDob) changedFields.date_of_birth = nextDob;
+
+        const nextGender = formState.gender.trim() || null;
+        const prevGender = (editingStudent.gender ?? "").trim() || null;
+        if (nextGender !== prevGender) changedFields.gender = nextGender;
+
+        const nextDistrict = formState.district.trim() || null;
+        const prevDistrict = (editingStudent.district ?? "").trim() || null;
+        if (nextDistrict !== prevDistrict) changedFields.district = nextDistrict;
+
+        const nextSchool = formState.school.trim() || null;
+        const prevSchool = (editingStudent.school ?? "").trim() || null;
+        if (nextSchool !== prevSchool) changedFields.school = nextSchool;
+
+        const prevZScore =
+          editingStudent.z_score !== null && editingStudent.z_score !== undefined
+            ? Math.round(Number(editingStudent.z_score) * 10000) / 10000
+            : null;
+        if (parsedZScore !== prevZScore) changedFields.z_score = parsedZScore;
+
+        const nextPhone = formState.phone.trim() || null;
+        const prevPhone = (editingStudent.phone ?? "").trim() || null;
+        if (nextPhone !== prevPhone) changedFields.phone = nextPhone;
+
+        const nextWhatsapp = formState.whatsapp.trim() || null;
+        const prevWhatsapp = (editingStudent.whatsapp ?? "").trim() || null;
+        if (nextWhatsapp !== prevWhatsapp) changedFields.whatsapp = nextWhatsapp;
+
+        const nextGuardianName = formState.guardian_name.trim() || null;
+        const prevGuardianName = (editingStudent.guardian_name ?? "").trim() || null;
+        if (nextGuardianName !== prevGuardianName) {
+          changedFields.guardian_name = nextGuardianName;
+        }
+
+        const nextGuardianPhone = formState.guardian_phone.trim() || null;
+        const prevGuardianPhone = (editingStudent.guardian_phone ?? "").trim() || null;
+        if (nextGuardianPhone !== prevGuardianPhone) {
+          changedFields.guardian_phone = nextGuardianPhone;
+        }
+
+        const nextAddress = formState.address.trim() || null;
+        const prevAddress = (editingStudent.address ?? "").trim() || null;
+        if (nextAddress !== prevAddress) changedFields.address = nextAddress;
+
+        const nextEmergency = formState.emergency_contact.trim() || null;
+        const prevEmergency = (editingStudent.emergency_contact ?? "").trim() || null;
+        if (nextEmergency !== prevEmergency) changedFields.emergency_contact = nextEmergency;
+
+        const prevBio = editingStudent.bio ?? "";
+        if (formState.bio !== prevBio) changedFields.bio = formState.bio;
+
+        const prevDepartmentId = editingStudent.department_id ?? null;
+        if (effectiveDepartmentId !== prevDepartmentId) {
+          changedFields.department_id = effectiveDepartmentId;
+        }
+
+        if (formState.status !== editingStudent.status) {
+          changedFields.status = formState.status;
+        }
+
+        if (formState.verification_status !== editingStudent.verification_status) {
+          changedFields.verification_status = formState.verification_status;
+        }
+
+        const changedCustomFields: Record<string, string | number | boolean | null> = {};
+        const prevCustom = editingStudent.custom_fields ?? {};
+        for (const def of customFields) {
+          const raw = (formState.custom_fields[def.key] ?? "").trim();
+          const prevRaw = prevCustom[def.key];
+          const prevWasEmpty =
+            prevRaw === undefined || prevRaw === null || String(prevRaw).trim() === "";
+
+          if (!raw) {
+            if (!prevWasEmpty) {
+              changedCustomFields[def.key] = null;
+            }
+            continue;
+          }
+
+          if (def.field_type === "number") {
+            const num = Number(raw);
+            if (!Number.isFinite(num)) {
+              toast.error(`"${def.label}" must be a valid number.`);
+              setSaving(false);
+              return;
+            }
+            const prevNum = prevWasEmpty ? Number.NaN : Number(prevRaw);
+            if (prevWasEmpty || !Number.isFinite(prevNum) || num !== prevNum) {
+              changedCustomFields[def.key] = num;
+            }
+          } else if (def.field_type === "boolean") {
+            const nextBool = raw === "true";
+            const prevBool =
+              typeof prevRaw === "boolean"
+                ? prevRaw
+                : String(prevRaw ?? "").toLowerCase() === "true";
+            if (prevWasEmpty || nextBool !== prevBool) {
+              changedCustomFields[def.key] = nextBool;
+            }
+          } else {
+            const prevStr = prevWasEmpty ? "" : String(prevRaw).trim();
+            if (raw !== prevStr) {
+              changedCustomFields[def.key] = raw;
+            }
+          }
+        }
+
+        if (Object.keys(changedCustomFields).length > 0) {
+          changedFields.custom_fields = changedCustomFields;
+        }
+
+        if (Object.keys(changedFields).length === 0) {
+          toast.info("No changes to save.");
+          setFormOpen(false);
+          setEditingStudent(null);
+          setFormState(createEmptyFormState(lockedDepartmentId ?? ""));
+          setSaving(false);
+          return;
+        }
+
+        bodyPayload = {
+          id: editingStudent.id,
+          ...changedFields,
+        };
+      } else {
+        const customPayload: Record<string, string | number | boolean | null> = {};
+        for (const def of customFields) {
+          const raw = (formState.custom_fields[def.key] ?? "").trim();
+          if (!raw) continue;
+          if (def.field_type === "number") {
+            const num = Number(raw);
+            if (!Number.isFinite(num)) {
+              toast.error(`"${def.label}" must be a valid number.`);
+              setSaving(false);
+              return;
+            }
+            customPayload[def.key] = num;
+          } else if (def.field_type === "boolean") {
+            customPayload[def.key] = raw === "true";
+          } else {
+            customPayload[def.key] = raw;
+          }
+        }
+
+        bodyPayload = {
+          registration_number: formState.registration_number.trim().toUpperCase(),
+          student_id: formState.student_id.trim().toUpperCase() || null,
+          index_number: formState.index_number.trim() || null,
+          name_with_initials: formState.name_with_initials.trim() || null,
+          full_name: formState.full_name.trim(),
+          good_name: formState.good_name.trim() || null,
+          email: formState.email.trim().toLowerCase() || null,
+          personal_email: formState.personal_email.trim().toLowerCase() || null,
+          nic_normalized: formState.nic_normalized.trim() || null,
+          date_of_birth: formState.date_of_birth.trim() || null,
+          gender: formState.gender.trim() || null,
+          district: formState.district.trim() || null,
+          school: formState.school.trim() || null,
+          z_score: parsedZScore,
+          phone: formState.phone.trim() || null,
+          whatsapp: formState.whatsapp.trim() || null,
+          guardian_name: formState.guardian_name.trim() || null,
+          guardian_phone: formState.guardian_phone.trim() || null,
+          address: formState.address.trim() || null,
+          emergency_contact: formState.emergency_contact.trim() || null,
+          bio: formState.bio,
+          department_id: effectiveDepartmentId,
+          status: formState.status,
+          verification_status: formState.verification_status,
+          custom_fields: customPayload,
+        };
+      }
 
       const res = await fetch("/api/admin/students", {
         method: editingStudent ? "PATCH" : "POST",
@@ -607,8 +794,8 @@ export function StudentsManager({
         return;
       }
 
-      if (result?.student) {
-        const savedStudent = result.student as Student;
+      const savedStudent = (result?.student as Student | undefined) ?? null;
+      if (savedStudent) {
         setStudents((prev) =>
           editingStudent
             ? prev.map((item) => (item.id === savedStudent.id ? savedStudent : item))
@@ -619,10 +806,18 @@ export function StudentsManager({
         }
       }
 
+      const wasEditing = Boolean(editingStudent);
+      const feedbackName = savedStudent?.full_name ?? formState.full_name.trim();
+      const feedbackReg =
+        savedStudent?.registration_number ?? formState.registration_number.trim().toUpperCase();
+
       setFormOpen(false);
       setEditingStudent(null);
-      setFormState(createEmptyFormState());
-      toast.success(editingStudent ? "Student profile updated" : "Student registered");
+      setFormState(createEmptyFormState(lockedDepartmentId ?? ""));
+      triggerSuccessFeedback({
+        title: wasEditing ? "Student Profile Updated" : "Student Registered",
+        description: `${feedbackName} (${feedbackReg})`,
+      });
       router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save student record");
@@ -634,23 +829,27 @@ export function StudentsManager({
   const handleDeleteStudent = async () => {
     if (!deletingStudent || deleting) return;
     setDeleting(true);
+    const targetStudent = deletingStudent;
     try {
       const res = await fetch("/api/admin/students", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: deletingStudent.id }),
+        body: JSON.stringify({ id: targetStudent.id }),
       });
       const result = await res.json().catch(() => null);
       if (!res.ok) {
         toast.error(result?.error ?? "Failed to delete student");
         return;
       }
-      setStudents((prev) => prev.filter((item) => item.id !== deletingStudent.id));
-      if (detailStudent?.id === deletingStudent.id) {
+      setStudents((prev) => prev.filter((item) => item.id !== targetStudent.id));
+      if (detailStudent?.id === targetStudent.id) {
         setDetailStudent(null);
       }
-      toast.success(`Removed ${deletingStudent.registration_number}`);
       setDeletingStudent(null);
+      triggerSuccessFeedback({
+        title: "Student Removed",
+        description: `${targetStudent.full_name} (${targetStudent.registration_number})`,
+      });
       router.refresh();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete student");
@@ -836,22 +1035,27 @@ export function StudentsManager({
             </Select>
 
             <Select
-              value={deptFilter}
+              value={lockedDepartmentId ?? deptFilter}
+              disabled={Boolean(lockedDepartmentId)}
               onValueChange={(value) => {
+                if (lockedDepartmentId) return;
                 setDeptFilter(value);
                 setPage(1);
                 navigateWithParams({ dept: value, page: 1 });
               }}
             >
               <SelectTrigger
-                aria-label="Filter by department"
+                aria-label={lockedDepartmentId ? "Assigned department" : "Filter by department"}
                 className="w-full sm:w-[215px]"
               >
                 <SelectValue placeholder="All Departments" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Departments</SelectItem>
-                {departments.map((d) => (
+                {!lockedDepartmentId && <SelectItem value="all">All Departments</SelectItem>}
+                {(lockedDepartmentId
+                  ? departments.filter((d) => d.id === lockedDepartmentId)
+                  : departments
+                ).map((d) => (
                   <SelectItem key={d.id} value={d.id}>
                     {d.code} — {d.name}
                   </SelectItem>
@@ -1290,7 +1494,7 @@ export function StudentsManager({
           setFormOpen(open);
           if (!open) {
             setEditingStudent(null);
-            setFormState(createEmptyFormState());
+            setFormState(createEmptyFormState(lockedDepartmentId ?? ""));
           }
         }}
       >
@@ -1431,22 +1635,29 @@ export function StudentsManager({
                     Department
                   </label>
                   <Select
-                    value={formState.department_id || NO_DEPARTMENT_SENTINEL}
-                    onValueChange={(value) =>
+                    value={lockedDepartmentId ?? (formState.department_id || NO_DEPARTMENT_SENTINEL)}
+                    disabled={Boolean(lockedDepartmentId)}
+                    onValueChange={(value) => {
+                      if (lockedDepartmentId) return;
                       setFormState((p) => ({
                         ...p,
                         department_id: value === NO_DEPARTMENT_SENTINEL ? "" : value,
-                      }))
-                    }
+                      }));
+                    }}
                   >
                     <SelectTrigger id="stu-dept" aria-label="Department">
                       <SelectValue placeholder="No Department Assigned" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value={NO_DEPARTMENT_SENTINEL}>
-                        No Department Assigned
-                      </SelectItem>
-                      {departments.map((d) => (
+                      {!lockedDepartmentId && (
+                        <SelectItem value={NO_DEPARTMENT_SENTINEL}>
+                          No Department Assigned
+                        </SelectItem>
+                      )}
+                      {(lockedDepartmentId
+                        ? departments.filter((d) => d.id === lockedDepartmentId)
+                        : departments
+                      ).map((d) => (
                         <SelectItem key={d.id} value={d.id}>
                           {d.code} — {d.name}
                         </SelectItem>

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
+import {
+  canAccessDepartmentResource,
+  enforceDepartmentScope,
+} from "@/lib/auth/department-scope";
 import { recordAuditLog } from "@/lib/audit";
 import {
   adminAnnouncementDeleteSchema,
@@ -33,6 +37,11 @@ export async function POST(request: Request) {
     );
   }
 
+  const scope = enforceDepartmentScope(ctx, parsed.data.target_department_id);
+  if (!scope.ok) {
+    return NextResponse.json({ error: scope.error }, { status: scope.status });
+  }
+
   const payload = {
     title: parsed.data.title,
     content: parsed.data.content,
@@ -40,7 +49,7 @@ export async function POST(request: Request) {
     priority: parsed.data.priority,
     is_pinned: parsed.data.is_pinned,
     visibility_status: parsed.data.visibility_status ?? ("published" as ContentVisibilityStatus),
-    target_department_id: parsed.data.target_department_id || null,
+    target_department_id: scope.departmentId,
     author_id: ctx.userId,
   };
 
@@ -117,6 +126,13 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Announcement not found" }, { status: 404 });
   }
 
+  if (!canAccessDepartmentResource(ctx, existing.target_department_id)) {
+    return NextResponse.json(
+      { error: "Department Representatives can only modify announcements in their assigned department." },
+      { status: 403 }
+    );
+  }
+
   const updateFields: {
     visibility_status?: ContentVisibilityStatus;
     target_department_id?: string | null;
@@ -127,7 +143,11 @@ export async function PATCH(request: Request) {
     updateFields.visibility_status = parsed.data.visibility_status;
   }
   if (parsed.data.target_department_id !== undefined) {
-    updateFields.target_department_id = parsed.data.target_department_id || null;
+    const scope = enforceDepartmentScope(ctx, parsed.data.target_department_id);
+    if (!scope.ok) {
+      return NextResponse.json({ error: scope.error }, { status: scope.status });
+    }
+    updateFields.target_department_id = scope.departmentId;
   }
   if (parsed.data.is_pinned !== undefined) {
     updateFields.is_pinned = parsed.data.is_pinned;
@@ -203,6 +223,31 @@ export async function DELETE(request: Request) {
   }
 
   const supabase = await createClient();
+  const { data: existing, error: readErr } = await supabase
+    .from("announcements")
+    .select("id, title, priority, target_department_id")
+    .eq("id", parsed.data.id)
+    .maybeSingle();
+
+  if (readErr) {
+    console.error("[admin/announcements] Failed to load announcement for delete:", readErr.message);
+    if (readErr.code === "42501") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    return NextResponse.json({ error: "Failed to load announcement." }, { status: 500 });
+  }
+
+  if (!existing) {
+    return NextResponse.json({ error: "Announcement not found" }, { status: 404 });
+  }
+
+  if (!canAccessDepartmentResource(ctx, existing.target_department_id)) {
+    return NextResponse.json(
+      { error: "Department Representatives can only delete announcements in their assigned department." },
+      { status: 403 }
+    );
+  }
+
   const { data: deleted, error } = await supabase
     .from("announcements")
     .delete()

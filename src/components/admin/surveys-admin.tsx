@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { BarChart3, Pencil, Plus, Save } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -119,6 +120,8 @@ export function SurveysAdminManager({
   surveys,
   roles,
   departments: initialDepartments = [],
+  isDepartmentScoped = false,
+  assignedDepartment = null,
 }: {
   userId: string;
   isBatchOwner?: boolean;
@@ -126,8 +129,12 @@ export function SurveysAdminManager({
   surveys: SurveyRecord[];
   roles: Array<{ slug: RoleSlug; name: string }>;
   departments?: Array<{ id: string; code: string; name: string }>;
+  isDepartmentScoped?: boolean;
+  assignedDepartment?: { id: string; code: string; name: string } | null;
 }) {
   const router = useRouter();
+  const assignedDepartmentId = assignedDepartment?.id ?? null;
+  const scopeMissing = isDepartmentScoped && !assignedDepartmentId;
   const availableRoles = roles.length > 0 ? roles : DEFAULT_ROLES;
   const [departments, setDepartments] = React.useState(initialDepartments);
 
@@ -163,7 +170,7 @@ export function SurveysAdminManager({
   const [questionType, setQuestionType] = React.useState<QuestionType>("single_choice");
   const [optionsText, setOptionsText] = React.useState("Yes, No, Neutral");
   const [status, setStatus] = React.useState<SurveyStatus>("draft");
-  const [targetDeptId, setTargetDeptId] = React.useState("");
+  const [targetDeptId, setTargetDeptId] = React.useState(assignedDepartmentId ?? "");
   const [isAnonymous, setIsAnonymous] = React.useState(false);
   const [closesAt, setClosesAt] = React.useState("");
   const [allowEditing, setAllowEditing] = React.useState(false);
@@ -183,12 +190,20 @@ export function SurveysAdminManager({
   const [editQuestions, setEditQuestions] = React.useState<EditableQuestionDraft[]>([]);
   const [savingEdit, setSavingEdit] = React.useState(false);
 
+  React.useEffect(() => {
+    if (isDepartmentScoped) {
+      setTargetDeptId(assignedDepartmentId ?? "");
+    }
+  }, [isDepartmentScoped, assignedDepartmentId]);
+
   const openEditDialog = (survey: SurveyRecord) => {
     setEditingSurvey(survey);
     setEditTitle(survey.title);
     setEditDescription(survey.description ?? "");
     setEditStatus((survey.status as SurveyStatus) || "draft");
-    setEditTargetDeptId(survey.target_department_id ?? "");
+    setEditTargetDeptId(
+      isDepartmentScoped ? assignedDepartmentId ?? "" : survey.target_department_id ?? ""
+    );
     setEditIsAnonymous(Boolean(survey.is_anonymous));
     setEditClosesAt(toDatetimeLocalValue(survey.closes_at));
     setEditAllowEditing(Boolean(survey.allow_response_editing) && !survey.is_anonymous);
@@ -213,7 +228,7 @@ export function SurveysAdminManager({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (creating) return;
+    if (creating || scopeMissing) return;
 
     const trimmedTitle = title.trim();
     const trimmedQuestion = questionText.trim();
@@ -241,6 +256,9 @@ export function SurveysAdminManager({
 
     setCreating(true);
     try {
+      const effectiveTargetDeptId = isDepartmentScoped
+        ? assignedDepartmentId
+        : targetDeptId || null;
       const supabase = createClient();
       const { data: survey, error } = await supabase
         .from("surveys")
@@ -248,7 +266,7 @@ export function SurveysAdminManager({
           title: trimmedTitle,
           description: description.trim(),
           status,
-          target_department_id: targetDeptId || null,
+          target_department_id: effectiveTargetDeptId,
           is_anonymous: isAnonymous,
           closes_at: closesCheck.iso,
           allow_response_editing: effectiveAllowEditing,
@@ -275,13 +293,17 @@ export function SurveysAdminManager({
       }
 
       toast.success(status === "active" ? "Survey created and published" : "Survey created");
+      triggerSuccessFeedback({
+        title: status === "active" ? "Survey Published" : "Survey Created",
+        description: trimmedTitle,
+      });
       setTitle("");
       setDescription("");
       setQuestionText("");
       setQuestionType("single_choice");
       setOptionsText("Yes, No, Neutral");
       setStatus("draft");
-      setTargetDeptId("");
+      setTargetDeptId(isDepartmentScoped ? assignedDepartmentId ?? "" : "");
       setIsAnonymous(false);
       setClosesAt("");
       setAllowEditing(false);
@@ -344,6 +366,9 @@ export function SurveysAdminManager({
 
     setSavingEdit(true);
     try {
+      const effectiveEditTargetDeptId = isDepartmentScoped
+        ? assignedDepartmentId
+        : editTargetDeptId || null;
       const supabase = createClient();
       const { error: surveyErr } = await supabase
         .from("surveys")
@@ -351,7 +376,7 @@ export function SurveysAdminManager({
           title: trimmedTitle,
           description: editDescription.trim(),
           status: editStatus,
-          target_department_id: editTargetDeptId || null,
+          target_department_id: effectiveEditTargetDeptId,
           is_anonymous: editIsAnonymous,
           closes_at: closesCheck.iso,
           allow_response_editing: effectiveAllowEditing,
@@ -407,6 +432,10 @@ export function SurveysAdminManager({
       }
 
       toast.success("Survey updated");
+      triggerSuccessFeedback({
+        title: "Survey Updated",
+        description: trimmedTitle,
+      });
       setEditingSurvey(null);
       router.refresh();
     } catch {
@@ -420,16 +449,24 @@ export function SurveysAdminManager({
     id: string,
     patch: { status?: SurveyStatus; target_department_id?: string | null }
   ) => {
-    if (busyId) return;
+    if (busyId || scopeMissing) return;
     setBusyId(id);
     try {
+      const safePatch =
+        isDepartmentScoped && patch.target_department_id !== undefined
+          ? { ...patch, target_department_id: assignedDepartmentId }
+          : patch;
       const supabase = createClient();
-      const { error } = await supabase.from("surveys").update(patch).eq("id", id);
+      const { error } = await supabase.from("surveys").update(safePatch).eq("id", id);
       if (error) {
         toast.error(error.message);
         return;
       }
       toast.success("Survey settings updated");
+      triggerSuccessFeedback({
+        title: "Survey Updated",
+        description: "Survey status and audience settings saved.",
+      });
       router.refresh();
     } catch {
       toast.error("Network error while updating survey");
@@ -516,19 +553,31 @@ export function SurveysAdminManager({
                 <label htmlFor="new-survey-department" className="text-xs font-medium">
                   Target Audience
                 </label>
-                <select
-                  id="new-survey-department"
-                  value={targetDeptId}
-                  onChange={(e) => setTargetDeptId(e.target.value)}
-                  className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
-                >
-                  <option value="">All Departments</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.code} — {d.name}
-                    </option>
-                  ))}
-                </select>
+                {isDepartmentScoped ? (
+                  <div
+                    id="new-survey-department"
+                    className="flex h-9 items-center rounded-md border border-border/70 bg-muted/40 px-3 text-xs font-medium text-foreground"
+                  >
+                    Scoped to:{" "}
+                    {assignedDepartment
+                      ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                      : "Unassigned Department"}
+                  </div>
+                ) : (
+                  <select
+                    id="new-survey-department"
+                    value={targetDeptId}
+                    onChange={(e) => setTargetDeptId(e.target.value)}
+                    className="h-9 w-full rounded-md border border-input/90 bg-background/85 px-3 text-sm shadow-sm aurora-ring"
+                  >
+                    <option value="">All Departments</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div className="space-y-1">
@@ -590,7 +639,7 @@ export function SurveysAdminManager({
               </div>
             )}
 
-            <Button type="submit" disabled={creating}>
+            <Button type="submit" disabled={creating || scopeMissing}>
               <Plus className="h-3.5 w-3.5" /> {creating ? "Creating..." : "Create Survey"}
             </Button>
           </form>
@@ -668,24 +717,33 @@ export function SurveysAdminManager({
                       <option value="active">Active</option>
                       <option value="closed">Closed</option>
                     </select>
-                    <select
-                      aria-label={`Target department for ${s.title}`}
-                      value={s.target_department_id ?? ""}
-                      disabled={busyId === s.id}
-                      onChange={(e) =>
-                        void handleQuickPatch(s.id, {
-                          target_department_id: e.target.value || null,
-                        })
-                      }
-                      className="h-8 w-full rounded-md border border-input/90 bg-background/85 px-2.5 text-xs shadow-sm aurora-ring"
-                    >
-                      <option value="">All Departments</option>
-                      {departments.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.code} — {d.name}
-                        </option>
-                      ))}
-                    </select>
+                    {isDepartmentScoped ? (
+                      <div className="flex h-8 items-center rounded-md border border-border/70 bg-muted/40 px-2.5 text-xs font-medium text-foreground">
+                        Scoped to:{" "}
+                        {assignedDepartment
+                          ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                          : "Unassigned"}
+                      </div>
+                    ) : (
+                      <select
+                        aria-label={`Target department for ${s.title}`}
+                        value={s.target_department_id ?? ""}
+                        disabled={busyId === s.id}
+                        onChange={(e) =>
+                          void handleQuickPatch(s.id, {
+                            target_department_id: e.target.value || null,
+                          })
+                        }
+                        className="h-8 w-full rounded-md border border-input/90 bg-background/85 px-2.5 text-xs shadow-sm aurora-ring"
+                      >
+                        <option value="">All Departments</option>
+                        {departments.map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.code} — {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
                 </CardContent>
               </Card>
@@ -744,19 +802,31 @@ export function SurveysAdminManager({
                 <label htmlFor="edit-survey-department" className="text-xs font-medium">
                   Target Audience
                 </label>
-                <select
-                  id="edit-survey-department"
-                  value={editTargetDeptId}
-                  onChange={(e) => setEditTargetDeptId(e.target.value)}
-                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
-                >
-                  <option value="">All Departments</option>
-                  {departments.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.code} — {d.name}
-                    </option>
-                  ))}
-                </select>
+                {isDepartmentScoped ? (
+                  <div
+                    id="edit-survey-department"
+                    className="flex h-9 items-center rounded-md border border-border/70 bg-muted/40 px-3 text-xs font-medium text-foreground"
+                  >
+                    Scoped to:{" "}
+                    {assignedDepartment
+                      ? `${assignedDepartment.code} — ${assignedDepartment.name}`
+                      : "Unassigned Department"}
+                  </div>
+                ) : (
+                  <select
+                    id="edit-survey-department"
+                    value={editTargetDeptId}
+                    onChange={(e) => setEditTargetDeptId(e.target.value)}
+                    className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                  >
+                    <option value="">All Departments</option>
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.code} — {d.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
 
               <div className="space-y-1">

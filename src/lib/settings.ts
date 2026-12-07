@@ -3,6 +3,12 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  DEFAULT_THEME_ID,
+  THEME_IDS,
+  isValidThemeId,
+  type ThemeId,
+} from "@/lib/themes/catalog";
+import {
   batchInfoSettingsSchema,
   gpaPolicySettingsSchema,
   portalPolicySettingsSchema,
@@ -42,6 +48,9 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsMap = {
     tagline: "One Batch. One Community. One Platform.",
     logo_url: null,
     default_theme: "system",
+    theme_palette: DEFAULT_THEME_ID,
+    enabled_themes: [...THEME_IDS],
+    student_enabled_themes: [...THEME_IDS],
   },
   registration_policy: {
     allow_self_registration: true,
@@ -303,6 +312,76 @@ export const getAppBranding = cache(async (): Promise<AppBranding> => {
       err instanceof Error ? err.message : "Unknown error"
     );
     return pickPublicBranding(undefined);
+  }
+});
+
+export interface ThemeSettings {
+  themePalette: ThemeId;
+  enabledThemes: ThemeId[];
+  studentEnabledThemes: ThemeId[];
+}
+
+export function pickThemeSettings(rawValue: unknown): ThemeSettings {
+  const allThemes: ThemeId[] = [...THEME_IDS];
+  if (rawValue === undefined || rawValue === null) {
+    return {
+      themePalette: DEFAULT_THEME_ID,
+      enabledThemes: allThemes,
+      studentEnabledThemes: allThemes,
+    };
+  }
+  const resolved = resolveStoredSetting("batch_info", rawValue);
+  const rawEnabled = Array.isArray(resolved.enabled_themes)
+    ? resolved.enabled_themes.filter((t): t is ThemeId => isValidThemeId(t))
+    : [];
+  const enabledThemes = rawEnabled.length > 0 ? Array.from(new Set(rawEnabled)) : allThemes;
+  const themePalette =
+    isValidThemeId(resolved.theme_palette) && enabledThemes.includes(resolved.theme_palette)
+      ? resolved.theme_palette
+      : enabledThemes[0] ?? DEFAULT_THEME_ID;
+  const rawStudent = Array.isArray(resolved.student_enabled_themes)
+    ? resolved.student_enabled_themes.filter(
+        (t): t is ThemeId => isValidThemeId(t) && enabledThemes.includes(t)
+      )
+    : enabledThemes;
+  const studentEnabledThemes = Array.from(new Set(rawStudent));
+  return {
+    themePalette,
+    enabledThemes,
+    studentEnabledThemes,
+  };
+}
+
+/**
+ * Per-request cached loader for global 7-theme configuration (`batch_info`).
+ * Uses the server-only admin client restricted to `key = 'batch_info'` so all
+ * layouts receive the configured palette and allowed theme lists with safe fallback.
+ */
+export const getThemeSettings = cache(async (): Promise<ThemeSettings> => {
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from("system_settings")
+      .select("value")
+      .eq("key", "batch_info")
+      .maybeSingle();
+
+    if (error) {
+      console.error("[settings] Failed to load theme settings:", error.message);
+      return pickThemeSettings(undefined);
+    }
+
+    if (!data?.value) {
+      return pickThemeSettings(undefined);
+    }
+
+    return pickThemeSettings(data.value);
+  } catch (err) {
+    console.error(
+      "[settings] Unexpected error loading theme settings:",
+      err instanceof Error ? err.message : "Unknown error"
+    );
+    return pickThemeSettings(undefined);
   }
 });
 

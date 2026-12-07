@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
+import { canAccessDepartmentResource } from "@/lib/auth/department-scope";
 import { recordAuditLog } from "@/lib/audit";
 import { adminRequestUpdateSchema } from "@/lib/validations/schemas";
 
@@ -33,7 +34,7 @@ export async function PATCH(request: Request) {
 
   const { data: existing, error: readError } = await supabase
     .from("student_requests")
-    .select("id, status, admin_notes")
+    .select("id, status, admin_notes, student:students(department_id)")
     .eq("id", id)
     .maybeSingle();
 
@@ -47,6 +48,14 @@ export async function PATCH(request: Request) {
 
   if (!existing) {
     return NextResponse.json({ error: "Student request not found." }, { status: 404 });
+  }
+
+  const studentObj = existing.student as unknown as { department_id?: string | null } | null;
+  if (!canAccessDepartmentResource(ctx, studentObj?.department_id ?? null)) {
+    return NextResponse.json(
+      { error: "Department Representatives can only manage requests from their assigned department." },
+      { status: 403 }
+    );
   }
 
   const updatePayload: {

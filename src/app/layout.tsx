@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import { Toaster } from "sonner";
 import { ThemeProvider } from "@/components/theme-provider";
-import { getAppBranding } from "@/lib/settings";
+import { SuccessFeedbackProvider } from "@/components/ui/success-feedback";
+import { getAppBranding, getThemeSettings } from "@/lib/settings";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -22,18 +23,30 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const branding = await getAppBranding();
+  const [branding, themeSettings] = await Promise.all([
+    getAppBranding(),
+    getThemeSettings(),
+  ]);
 
   return (
-    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${mono.variable}`}>
+    <html
+      lang="en"
+      data-theme={themeSettings.themePalette}
+      suppressHydrationWarning
+      className={`${inter.variable} ${mono.variable}`}
+    >
       <body className="min-h-screen font-sans">
         <ThemeProvider
           attribute="class"
           defaultTheme={branding.defaultTheme}
+          defaultThemePalette={themeSettings.themePalette}
+          enabledThemes={themeSettings.enabledThemes}
+          studentEnabledThemes={themeSettings.studentEnabledThemes}
           enableSystem
           disableTransitionOnChange
         >
           {children}
+          <SuccessFeedbackProvider />
           <Toaster richColors position="bottom-right" />
         </ThemeProvider>
       </body>

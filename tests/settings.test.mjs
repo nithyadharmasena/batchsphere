@@ -214,7 +214,8 @@ test("11. Public branding returns only allowlisted fields, supports anonymous vi
     path.join(rootDir, "src/components/auth/login-form.tsx"),
     "utf8"
   );
-  assert.match(loginFormSrc, /signInWithPassword/);
+  assert.equal(loginFormSrc.includes("signInWithPassword"), false);
+  assert.match(loginFormSrc, /Continue with Google/);
   assert.match(loginFormSrc, /signInWithOAuth/);
   assert.equal(loginFormSrc.includes("@/lib/supabase/admin"), false);
 

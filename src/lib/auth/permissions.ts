@@ -3,6 +3,12 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { RoleSlug } from "@/types/database";
 
+export interface AssignedDepartment {
+  id: string;
+  code: string;
+  name: string;
+}
+
 export interface AuthContext {
   userId: string;
   email: string;
@@ -12,6 +18,9 @@ export interface AuthContext {
   permissions: Set<string>;
   isAdminOrRep: boolean;
   studentId: string | null;
+  assignedDepartmentId: string | null;
+  assignedDepartment: AssignedDepartment | null;
+  isDepartmentScoped: boolean;
 }
 
 export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
@@ -34,7 +43,9 @@ export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
       .maybeSingle(),
     supabase
       .from("user_roles")
-      .select("role:roles(slug, role_permissions(permission:permissions(key)))")
+      .select(
+        "department_id, department:departments(id, code, name), role:roles(slug, role_permissions(permission:permissions(key)))"
+      )
       .eq("profile_id", user.id),
     supabase
       .from("students")
@@ -55,6 +66,8 @@ export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
 
   const roles: RoleSlug[] = [];
   const permissions = new Set<string>();
+  let deptRepAssignment: { id: string; department: AssignedDepartment | null } | null = null;
+  let fallbackRepAssignment: { id: string; department: AssignedDepartment | null } | null = null;
 
   for (const row of userRoles ?? []) {
     const roleObj = row.role as unknown as {
@@ -74,9 +87,33 @@ export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
         permissions.add(rp.permission.key);
       }
     }
+
+    const rowDeptId = typeof row.department_id === "string" && row.department_id ? row.department_id : null;
+    const deptObj = row.department as unknown as AssignedDepartment | null;
+    const resolvedDept =
+      deptObj && deptObj.id
+        ? { id: deptObj.id, code: deptObj.code, name: deptObj.name }
+        : null;
+
+    if (rowDeptId || resolvedDept) {
+      const assignment = {
+        id: resolvedDept?.id ?? rowDeptId ?? "",
+        department: resolvedDept,
+      };
+      if (roleObj.slug === "department_representative" && !deptRepAssignment) {
+        deptRepAssignment = assignment;
+      } else if (roleObj.slug !== "student" && !fallbackRepAssignment) {
+        fallbackRepAssignment = assignment;
+      }
+    }
   }
 
+  const chosenAssignment = deptRepAssignment ?? fallbackRepAssignment;
+  const assignedDepartmentId = chosenAssignment?.id || null;
+  const assignedDepartment = chosenAssignment?.department ?? null;
   const isAdminOrRep = roles.some((r) => r !== "student");
+  const isDepartmentScoped =
+    roles.includes("department_representative") && !roles.includes("batch_owner");
 
   return {
     userId: user.id,
@@ -87,10 +124,16 @@ export const getAuthContext = cache(async (): Promise<AuthContext | null> => {
     permissions,
     isAdminOrRep,
     studentId: student?.id ?? null,
+    assignedDepartmentId,
+    assignedDepartment,
+    isDepartmentScoped,
   };
 });
 
-export function hasPermission(ctx: AuthContext | null, permKey: string): boolean {
+export function hasPermission(
+  ctx: Pick<AuthContext, "permissions"> | null,
+  permKey: string
+): boolean {
   if (!ctx) return false;
   return ctx.permissions.has("*") || ctx.permissions.has(permKey);
 }
@@ -104,9 +147,18 @@ export async function requireAuth(): Promise<AuthContext> {
 }
 
 export async function requirePermission(permKey: string): Promise<AuthContext> {
-  const ctx = await requireAuth();
+  const ctx = await getAuthContext();
+  if (!ctx) {
+    redirect("/admin/login");
+  }
   if (!hasPermission(ctx, permKey)) {
-    redirect("/portal?error=unauthorized");
+    if (permKey !== "admin.access" && hasPermission(ctx, "admin.access")) {
+      redirect("/admin?error=unauthorized");
+    }
+    if (hasPermission(ctx, "portal.access")) {
+      redirect("/portal?error=unauthorized");
+    }
+    redirect("/admin/login?error=unauthorized_admin");
   }
   return ctx;
 }
