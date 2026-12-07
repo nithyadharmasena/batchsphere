@@ -1,13 +1,17 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth/permissions";
 import { calculateGPA } from "@/lib/academics/gpa";
+import { getGpaPolicy } from "@/lib/settings";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/utils";
+
+const uuidSchema = z.string().uuid();
 
 export default async function AdminStudentDetailPage({
   params,
@@ -16,9 +20,19 @@ export default async function AdminStudentDetailPage({
 }) {
   await requirePermission("students.view");
   const { id } = await params;
+  if (!uuidSchema.safeParse(id).success) {
+    notFound();
+  }
+
   const supabase = await createClient();
 
-  const [{ data: student }, { data: results }, { data: requests }] = await Promise.all([
+  const [
+    { data: student },
+    { data: results },
+    { count: draftCount },
+    { data: requests },
+    gpaPolicy,
+  ] = await Promise.all([
     supabase
       .from("students")
       .select("*, department:departments(*)")
@@ -26,24 +40,42 @@ export default async function AdminStudentDetailPage({
       .maybeSingle(),
     supabase
       .from("results")
-      .select("*, module:modules(code, title)")
-      .eq("student_id", id),
+      .select("*, module:modules(code, title), semester:semesters(semester_number)")
+      .eq("student_id", id)
+      .eq("is_published", true),
+    supabase
+      .from("results")
+      .select("*", { count: "exact", head: true })
+      .eq("student_id", id)
+      .eq("is_published", false),
     supabase
       .from("student_requests")
       .select("*")
       .eq("student_id", id)
       .order("created_at", { ascending: false }),
+    getGpaPolicy(),
   ]);
 
   if (!student) notFound();
 
   const gpa = calculateGPA(
-    (results ?? []).map((r) => ({
-      moduleId: r.module_id,
-      credits: Number(r.credits),
-      gradePoint: Number(r.grade_point),
-      grade: r.grade,
-    }))
+    (results ?? []).map((r) => {
+      const sem = r.semester as unknown as { semester_number?: number } | null;
+      return {
+        moduleId: r.module_id,
+        semesterId: r.semester_id,
+        credits: Number(r.credits),
+        gradePoint: Number(r.grade_point),
+        grade: r.grade,
+        recordedAt: r.published_at ?? r.updated_at ?? r.created_at,
+        semesterOrder: sem?.semester_number ?? null,
+      };
+    }),
+    {
+      decimalPlaces: gpaPolicy.decimal_places,
+      repeatPolicy: gpaPolicy.repeat_grade_policy,
+      includeFailed: gpaPolicy.include_failed_in_gpa,
+    }
   );
 
   return (
@@ -81,10 +113,15 @@ export default async function AdminStudentDetailPage({
             <CardTitle className="text-sm">Academic Summary</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <p className="text-3xl font-bold">{gpa.gpa.toFixed(2)}</p>
+            <p className="text-3xl font-bold">{gpa.gpa.toFixed(gpaPolicy.decimal_places)}</p>
             <p className="text-xs text-muted-foreground">
-              Cumulative GPA across {gpa.moduleCount} modules ({gpa.earnedCredits}/{gpa.totalCredits} credits)
+              Official GPA across {gpa.moduleCount} published modules ({gpa.earnedCredits}/{gpa.totalCredits} credits)
             </p>
+            {(draftCount ?? 0) > 0 && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">
+                {draftCount} unpublished draft result{draftCount === 1 ? "" : "s"} excluded
+              </p>
+            )}
           </CardContent>
         </Card>
 

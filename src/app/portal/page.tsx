@@ -3,6 +3,7 @@ import { Award, Calendar, CheckSquare, Megaphone, ShieldAlert } from "lucide-rea
 import { requireAuth } from "@/lib/auth/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { calculateGPA } from "@/lib/academics/gpa";
+import { getGpaPolicy } from "@/lib/settings";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/utils";
@@ -11,53 +12,69 @@ export default async function PortalDashboardPage() {
   const ctx = await requireAuth();
   const supabase = await createClient();
 
-  const [{ data: student }, { data: announcements }, { data: events }, { data: tasks }] =
-    await Promise.all([
-      supabase
-        .from("students")
-        .select("*, department:departments(code, name)")
-        .eq("profile_id", ctx.userId)
-        .maybeSingle(),
-      supabase
-        .from("announcements")
-        .select("id, title, priority, published_at")
-        .order("is_pinned", { ascending: false })
-        .order("published_at", { ascending: false })
-        .limit(4),
-      supabase
-        .from("events")
-        .select("id, title, start_time, location")
-        .eq("status", "upcoming")
-        .order("start_time", { ascending: true })
-        .limit(4),
-      supabase
-        .from("tasks")
-        .select("id, title, due_date, priority")
-        .order("due_date", { ascending: true })
-        .limit(4),
-    ]);
+  const [
+    { data: student },
+    { data: announcements },
+    { data: events },
+    { data: tasks },
+    { data: results },
+    gpaPolicy,
+  ] = await Promise.all([
+    supabase
+      .from("students")
+      .select("*, department:departments(code, name)")
+      .eq("profile_id", ctx.userId)
+      .maybeSingle(),
+    supabase
+      .from("announcements")
+      .select("id, title, priority, published_at")
+      .order("is_pinned", { ascending: false })
+      .order("published_at", { ascending: false })
+      .limit(4),
+    supabase
+      .from("events")
+      .select("id, title, start_time, location")
+      .eq("status", "upcoming")
+      .order("start_time", { ascending: true })
+      .limit(4),
+    supabase
+      .from("tasks")
+      .select("id, title, due_date, priority")
+      .order("due_date", { ascending: true })
+      .limit(4),
+    ctx.studentId
+      ? supabase
+          .from("results")
+          .select(
+            "module_id, semester_id, credits, grade_point, grade, created_at, updated_at, published_at, semester:semesters(semester_number)"
+          )
+          .eq("student_id", ctx.studentId)
+          .eq("is_published", true)
+      : Promise.resolve({ data: [] }),
+    getGpaPolicy(),
+  ]);
 
-  let gpaValue = 0;
-  let totalCredits = 0;
-
-  if (student) {
-    const { data: results } = await supabase
-      .from("results")
-      .select("module_id, credits, grade_point, grade")
-      .eq("student_id", student.id)
-      .eq("is_published", true);
-
-    const summary = calculateGPA(
-      (results ?? []).map((r) => ({
+  const summary = calculateGPA(
+    (results ?? []).map((r) => {
+      const sem = r.semester as unknown as { semester_number?: number } | null;
+      return {
         moduleId: r.module_id,
+        semesterId: r.semester_id,
         credits: Number(r.credits),
         gradePoint: Number(r.grade_point),
         grade: r.grade,
-      }))
-    );
-    gpaValue = summary.gpa;
-    totalCredits = summary.totalCredits;
-  }
+        recordedAt: r.published_at ?? r.updated_at ?? r.created_at,
+        semesterOrder: sem?.semester_number ?? null,
+      };
+    }),
+    {
+      decimalPlaces: gpaPolicy.decimal_places,
+      repeatPolicy: gpaPolicy.repeat_grade_policy,
+      includeFailed: gpaPolicy.include_failed_in_gpa,
+    }
+  );
+  const gpaValue = summary.gpa;
+  const totalCredits = summary.totalCredits;
 
   return (
     <div className="space-y-6">
@@ -90,7 +107,7 @@ export default async function PortalDashboardPage() {
               <Award className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{gpaValue.toFixed(2)}</div>
+              <div className="text-2xl font-bold">{gpaValue.toFixed(gpaPolicy.decimal_places)}</div>
               <p className="text-xs text-muted-foreground">{totalCredits} published credits</p>
             </CardContent>
           </Card>

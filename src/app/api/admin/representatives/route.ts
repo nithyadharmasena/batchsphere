@@ -1,0 +1,245 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
+import { recordAuditLog } from "@/lib/audit";
+import {
+  representativeAssignSchema,
+  representativeRevokeSchema,
+  representativeTogglePermissionSchema,
+} from "@/lib/validations/schemas";
+
+export async function POST(request: Request) {
+  const ctx = await getAuthContext();
+  if (!ctx) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+  if (!hasPermission(ctx, "roles.manage")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const parsed = representativeAssignSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const supabase = await createClient();
+  const { data: role, error: roleErr } = await supabase
+    .from("roles")
+    .select("id, slug, name")
+    .eq("id", parsed.data.role_id)
+    .maybeSingle();
+
+  if (roleErr) {
+    return NextResponse.json({ error: roleErr.message }, { status: 500 });
+  }
+  if (!role) {
+    return NextResponse.json({ error: "Role not found" }, { status: 404 });
+  }
+
+  if (role.slug === "batch_owner" && !ctx.roles.includes("batch_owner")) {
+    return NextResponse.json(
+      { error: "Only Batch Owner can assign the batch_owner role" },
+      { status: 403 }
+    );
+  }
+
+  const payload = {
+    profile_id: parsed.data.profile_id,
+    role_id: parsed.data.role_id,
+    department_id: parsed.data.department_id || null,
+    assigned_by: ctx.userId,
+  };
+
+  const { data, error } = await supabase
+    .from("user_roles")
+    .upsert(payload, { onConflict: "profile_id,role_id" })
+    .select("*")
+    .single();
+
+  if (error) {
+    const status = error.code === "42501" ? 403 : error.code === "23503" ? 400 : 500;
+    return NextResponse.json({ error: error.message }, { status });
+  }
+
+  await recordAuditLog({
+    actorId: ctx.userId,
+    action: "ASSIGN_ROLE",
+    entityType: "user_role",
+    entityId: data.id,
+    newValues: { ...payload, role_slug: role.slug },
+  });
+
+  return NextResponse.json({ ok: true, data }, { status: 201 });
+}
+
+export async function DELETE(request: Request) {
+  const ctx = await getAuthContext();
+  if (!ctx) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+  if (!hasPermission(ctx, "roles.manage")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const url = new URL(request.url);
+  let rawBody: unknown = { id: url.searchParams.get("id") ?? "" };
+  const contentLength = request.headers.get("content-length");
+  if ((contentLength && Number(contentLength) > 0) || !url.searchParams.get("id")) {
+    try {
+      rawBody = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+    }
+  }
+
+  const parsed = representativeRevokeSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const supabase = await createClient();
+  const { data: existing, error: readErr } = await supabase
+    .from("user_roles")
+    .select("id, profile_id, role_id, role:roles(slug, name)")
+    .eq("id", parsed.data.id)
+    .maybeSingle();
+
+  if (readErr) {
+    return NextResponse.json({ error: readErr.message }, { status: 500 });
+  }
+  if (!existing) {
+    return NextResponse.json({ error: "Role assignment not found" }, { status: 404 });
+  }
+
+  const roleObj = existing.role as unknown as { slug?: string; name?: string } | null;
+  if (roleObj?.slug === "batch_owner" && !ctx.roles.includes("batch_owner")) {
+    return NextResponse.json(
+      { error: "Only Batch Owner can revoke the batch_owner role" },
+      { status: 403 }
+    );
+  }
+
+  const { error } = await supabase
+    .from("user_roles")
+    .delete()
+    .eq("id", parsed.data.id);
+
+  if (error) {
+    const status = error.code === "42501" ? 403 : 500;
+    return NextResponse.json({ error: error.message }, { status });
+  }
+
+  await recordAuditLog({
+    actorId: ctx.userId,
+    action: "REVOKE_ROLE",
+    entityType: "user_role",
+    entityId: existing.id,
+    oldValues: {
+      profile_id: existing.profile_id,
+      role_id: existing.role_id,
+      role_slug: roleObj?.slug ?? null,
+    },
+  });
+
+  return NextResponse.json({ ok: true, id: existing.id });
+}
+
+export async function PATCH(request: Request) {
+  const ctx = await getAuthContext();
+  if (!ctx) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+  if (!hasPermission(ctx, "roles.manage") || !ctx.roles.includes("batch_owner")) {
+    return NextResponse.json(
+      { error: "Only Batch Owner can modify role permissions" },
+      { status: 403 }
+    );
+  }
+
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
+
+  const parsed = representativeTogglePermissionSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 }
+    );
+  }
+
+  const { role_id, permission_id, enabled } = parsed.data;
+  const supabase = await createClient();
+
+  const { data: role, error: roleErr } = await supabase
+    .from("roles")
+    .select("id, slug")
+    .eq("id", role_id)
+    .maybeSingle();
+
+  if (roleErr) {
+    return NextResponse.json({ error: roleErr.message }, { status: 500 });
+  }
+  if (!role) {
+    return NextResponse.json({ error: "Role not found" }, { status: 404 });
+  }
+  if (role.slug === "batch_owner" || role.slug === "student") {
+    return NextResponse.json(
+      { error: "Permissions for system base roles cannot be modified" },
+      { status: 400 }
+    );
+  }
+
+  if (enabled) {
+    const { error } = await supabase
+      .from("role_permissions")
+      .insert({ role_id, permission_id });
+    if (error) {
+      const status =
+        error.code === "23505"
+          ? 409
+          : error.code === "42501"
+            ? 403
+            : error.code === "23503"
+              ? 400
+              : 500;
+      return NextResponse.json({ error: error.message }, { status });
+    }
+  } else {
+    const { error } = await supabase
+      .from("role_permissions")
+      .delete()
+      .eq("role_id", role_id)
+      .eq("permission_id", permission_id);
+    if (error) {
+      const status = error.code === "42501" ? 403 : 500;
+      return NextResponse.json({ error: error.message }, { status });
+    }
+  }
+
+  await recordAuditLog({
+    actorId: ctx.userId,
+    action: enabled ? "GRANT_ROLE_PERMISSION" : "REVOKE_ROLE_PERMISSION",
+    entityType: "role_permission",
+    entityId: `${role_id}:${permission_id}`,
+    newValues: { role_id, permission_id, enabled },
+  });
+
+  return NextResponse.json({ ok: true, enabled });
+}

@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Calendar, Clock, MapPin, Plus, Users } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -19,7 +18,6 @@ import {
 import { formatDateTime } from "@/lib/utils";
 
 export function EventsAdminManager({
-  userId,
   events,
 }: {
   userId: string;
@@ -40,25 +38,50 @@ export function EventsAdminManager({
   const [startTime, setStartTime] = React.useState("");
   const [endTime, setEndTime] = React.useState("");
   const [eventType, setEventType] = React.useState("meeting");
+  const [submitting, setSubmitting] = React.useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = createClient();
-    const { error } = await supabase.from("events").insert({
-      title: title.trim(),
-      description: description.trim(),
-      location: location.trim() || null,
-      event_type: eventType,
-      start_time: new Date(startTime).toISOString(),
-      end_time: new Date(endTime).toISOString(),
-      registration_required: true,
-      created_by: userId,
-    });
-    if (error) return toast.error(error.message);
-    toast.success("Event scheduled");
-    setTitle("");
-    setDescription("");
-    router.refresh();
+    if (submitting) return;
+
+    const startMs = new Date(startTime).getTime();
+    const endMs = new Date(endTime).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
+      toast.error("End time must be on or after start time");
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/events", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: description.trim(),
+          location: location.trim() || null,
+          event_type: eventType,
+          start_time: new Date(startMs).toISOString(),
+          end_time: new Date(endMs).toISOString(),
+          registration_required: true,
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to schedule event");
+        return;
+      }
+      toast.success("Event scheduled");
+      setTitle("");
+      setDescription("");
+      setLocation("");
+      setStartTime("");
+      setEndTime("");
+      setEventType("meeting");
+      router.refresh();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -132,6 +155,7 @@ export function EventsAdminManager({
                 id="event-end-time"
                 required
                 type="datetime-local"
+                min={startTime || undefined}
                 value={endTime}
                 onChange={(e) => setEndTime(e.target.value)}
               />
@@ -160,8 +184,8 @@ export function EventsAdminManager({
             </div>
 
             <div className="flex items-end">
-              <Button type="submit" className="w-full sm:w-auto">
-                <Plus className="h-3.5 w-3.5" /> Create Event
+              <Button type="submit" className="w-full sm:w-auto" disabled={submitting}>
+                <Plus className="h-3.5 w-3.5" /> {submitting ? "Creating..." : "Create Event"}
               </Button>
             </div>
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { z } from "zod";
+import { ArrowLeft, ChevronLeft, ChevronRight } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { hasPermission, requireAuth } from "@/lib/auth/permissions";
 import { Badge } from "@/components/ui/badge";
@@ -14,10 +15,15 @@ import {
   type SurveyQuestionItem,
 } from "@/lib/surveys/responses";
 
+const RESPONSES_PAGE_SIZE = 200;
+const uuidSchema = z.string().uuid();
+
 export default async function AdminSurveyResponsesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   const ctx = await requireAuth();
   const isBatchOwner = ctx.roles.includes("batch_owner");
@@ -27,7 +33,16 @@ export default async function AdminSurveyResponsesPage({
     redirect("/admin/surveys?error=unauthorized");
   }
 
-  const { id } = await params;
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  if (!uuidSchema.safeParse(id).success) {
+    notFound();
+  }
+
+  const parsedPage = Number.parseInt(sp.page ?? "1", 10);
+  const currentPage = Number.isFinite(parsedPage) && parsedPage > 0 ? parsedPage : 1;
+  const rangeFrom = (currentPage - 1) * RESPONSES_PAGE_SIZE;
+  const rangeTo = rangeFrom + RESPONSES_PAGE_SIZE - 1;
+
   const supabase = await createClient();
 
   const { data: survey, error: surveyErr } = await supabase
@@ -44,7 +59,10 @@ export default async function AdminSurveyResponsesPage({
     redirect("/admin/surveys?error=unauthorized");
   }
 
-  const [{ data: questions, error: qErr }, { data: responses, error: rErr }] = await Promise.all([
+  const [
+    { data: questions, error: qErr },
+    { data: responses, count: totalResponsesCount, error: rErr },
+  ] = await Promise.all([
     supabase
       .from("survey_questions")
       .select("id, question_text, question_type, options, is_required, sort_order")
@@ -52,19 +70,25 @@ export default async function AdminSurveyResponsesPage({
       .order("sort_order", { ascending: true }),
     supabase
       .from("survey_responses")
-      .select("id, survey_id, question_id, respondent_id, answer, submitted_at, updated_at")
+      .select("id, survey_id, question_id, respondent_id, answer, submitted_at, updated_at", {
+        count: "exact",
+      })
       .eq("survey_id", id)
-      .order("submitted_at", { ascending: false }),
+      .order("submitted_at", { ascending: false })
+      .range(rangeFrom, rangeTo),
   ]);
 
   const loadError = surveyErr?.message ?? qErr?.message ?? rErr?.message ?? null;
   const questionList = (questions ?? []) as SurveyQuestionItem[];
   const responseList = (responses ?? []) as RawSurveyResponseRow[];
   const isAnonymous = Boolean(survey?.is_anonymous);
+  const totalRawResponses = totalResponsesCount ?? responseList.length;
+  const totalPages = Math.max(1, Math.ceil(totalRawResponses / RESPONSES_PAGE_SIZE));
 
   const identitiesByProfileId = new Map<string, StudentIdentity>();
 
-  if (!loadError && responseList.length > 0 && (!isAnonymous || isBatchOwner)) {
+  // Never resolve or expose respondent identities for anonymous surveys.
+  if (!loadError && responseList.length > 0 && !isAnonymous) {
     const profileIds = Array.from(
       new Set(
         responseList
@@ -102,9 +126,8 @@ export default async function AdminSurveyResponsesPage({
     }
   }
 
-  // Batch Owner sees respondent identities even on anonymous surveys; all other roles are blocked above.
   const submissions = buildRespondentSubmissions({
-    isAnonymous: isAnonymous && !isBatchOwner,
+    isAnonymous,
     questions: questionList,
     responses: responseList,
     identitiesByProfileId,
@@ -142,14 +165,46 @@ export default async function AdminSurveyResponsesPage({
 
       <SurveyResponsesViewer
         surveyTitle={survey?.title ?? "Survey"}
-        isAnonymous={isAnonymous && !isBatchOwner}
+        isAnonymous={isAnonymous}
         anonymousAuditMode={isAnonymous && isBatchOwner}
-        totalRawResponses={responseList.length}
+        totalRawResponses={totalRawResponses}
         questions={questionList}
         submissions={submissions}
         statistics={statistics}
         loadError={loadError}
       />
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs text-muted-foreground">
+          <span>
+            Batch page {currentPage} of {totalPages} ({totalRawResponses} total answer entries)
+          </span>
+          <div className="flex gap-2">
+            {currentPage > 1 ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/admin/surveys/${id}/responses?page=${currentPage - 1}`}>
+                  <ChevronLeft className="h-3.5 w-3.5" /> Previous Batch
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled>
+                <ChevronLeft className="h-3.5 w-3.5" /> Previous Batch
+              </Button>
+            )}
+            {currentPage < totalPages ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/admin/surveys/${id}/responses?page=${currentPage + 1}`}>
+                  Next Batch <ChevronRight className="h-3.5 w-3.5" />
+                </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" disabled>
+                Next Batch <ChevronRight className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

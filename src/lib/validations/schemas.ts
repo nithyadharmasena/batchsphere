@@ -24,23 +24,42 @@ export const announcementSchema = z.object({
   target_department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
 });
 
-export const eventSchema = z.object({
-  title: z.string().trim().min(3, "Event title is required"),
-  description: z.string().default(""),
-  event_type: z.enum(["meeting", "workshop", "seminar", "social", "exam", "deadline"]),
-  location: z.string().optional().nullable(),
-  meeting_url: z.string().url("Must be a valid URL").optional().or(z.literal("")).nullable(),
-  start_time: z.string().min(1, "Start time is required"),
-  end_time: z.string().min(1, "End time is required"),
-  capacity: z.coerce.number().int().positive().optional().nullable(),
-  registration_required: z.boolean().default(false),
-});
+export const eventSchema = z
+  .object({
+    title: z.string().trim().min(3, "Event title is required"),
+    description: z.string().default(""),
+    event_type: z.enum(["meeting", "workshop", "seminar", "social", "exam", "deadline"]),
+    location: z.string().trim().optional().nullable(),
+    meeting_url: z.string().url("Must be a valid URL").optional().or(z.literal("")).nullable(),
+    start_time: z.string().min(1, "Start time is required"),
+    end_time: z.string().min(1, "End time is required"),
+    capacity: z.coerce.number().int().positive().optional().nullable(),
+    registration_required: z.boolean().default(false),
+  })
+  .refine((data) => Number.isFinite(Date.parse(data.start_time)), {
+    message: "Invalid start time",
+    path: ["start_time"],
+  })
+  .refine((data) => Number.isFinite(Date.parse(data.end_time)), {
+    message: "Invalid end time",
+    path: ["end_time"],
+  })
+  .refine((data) => Date.parse(data.end_time) >= Date.parse(data.start_time), {
+    message: "End time must be on or after start time",
+    path: ["end_time"],
+  });
 
 export const taskSchema = z.object({
   title: z.string().trim().min(3, "Task title is required"),
   description: z.string().default(""),
   module_id: z.string().uuid().optional().or(z.literal("")).nullable(),
-  due_date: z.string().optional().nullable(),
+  due_date: z
+    .string()
+    .optional()
+    .nullable()
+    .refine((val) => !val || Number.isFinite(Date.parse(val)), {
+      message: "Invalid due date",
+    }),
   priority: z.enum(["low", "medium", "high"]).default("medium"),
   max_score: z.coerce.number().positive().optional().nullable(),
   allow_submissions: z.boolean().default(true),
@@ -252,5 +271,114 @@ export const verificationDecisionSchema = z
   .object({
     decision: z.enum(["approve", "reject"]),
     rejectionReason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export const academicYearSchema = z
+  .object({
+    name: z.string().trim().min(3, "Academic year name is required").max(60),
+    start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date must be YYYY-MM-DD"),
+    end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date must be YYYY-MM-DD"),
+    is_current: z.boolean().default(false),
+  })
+  .refine((data) => data.end_date >= data.start_date, {
+    message: "End date must be on or after start date",
+    path: ["end_date"],
+  });
+
+export const adminAcademicsMutationSchema = z
+  .discriminatedUnion("kind", [
+    departmentSchema.extend({ kind: z.literal("department") }),
+    moduleSchema.extend({ kind: z.literal("module") }),
+    z.object({
+      kind: z.literal("academic_year"),
+      name: z.string().trim().min(3, "Academic year name is required").max(60),
+      start_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date must be YYYY-MM-DD"),
+      end_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date must be YYYY-MM-DD"),
+      is_current: z.boolean().default(false),
+    }),
+  ])
+  .superRefine((data, ctx) => {
+    if (data.kind === "academic_year" && data.end_date < data.start_date) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "End date must be on or after start date",
+        path: ["end_date"],
+      });
+    }
+  });
+
+export const adminAnnouncementDeleteSchema = z
+  .object({
+    id: z.string().uuid("Valid announcement ID is required"),
+  })
+  .strict();
+
+export const resultUpsertSchema = z
+  .object({
+    student_id: z.string().uuid("Valid student ID is required"),
+    module_id: z.string().uuid("Valid module ID is required"),
+    semester_id: z.string().uuid("Valid semester ID is required"),
+    marks: z.coerce
+      .number()
+      .refine((v) => Number.isFinite(v), "Marks must be a finite number")
+      .refine((v) => v >= 0 && v <= 100, "Marks must be between 0 and 100"),
+  })
+  .strict();
+
+export const resultPublishSchema = z
+  .object({
+    id: z.string().uuid("Valid result ID is required"),
+    is_published: z.boolean(),
+  })
+  .strict();
+
+export const representativeAssignSchema = z
+  .object({
+    profile_id: z.string().uuid("Valid profile ID is required"),
+    role_id: z.string().uuid("Valid role ID is required"),
+    department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+  })
+  .strict();
+
+export const representativeRevokeSchema = z
+  .object({
+    id: z.string().uuid("Valid assignment ID is required"),
+  })
+  .strict();
+
+export const representativeTogglePermissionSchema = z
+  .object({
+    role_id: z.string().uuid("Valid role ID is required"),
+    permission_id: z.string().uuid("Valid permission ID is required"),
+    enabled: z.boolean(),
+  })
+  .strict();
+
+export const adminStudentUpdateSchema = z
+  .object({
+    id: z.string().uuid("Valid student ID is required"),
+    registration_number: z.string().trim().min(2).max(40).optional(),
+    index_number: z.string().trim().max(40).optional().nullable(),
+    full_name: z.string().trim().min(2).max(160).optional(),
+    email: z.string().trim().email().max(254).optional(),
+    phone: z.string().trim().max(40).optional().nullable(),
+    personal_email: z.string().trim().email().optional().or(z.literal("")).nullable(),
+    department_id: z.string().uuid().optional().or(z.literal("")).nullable(),
+    status: z
+      .enum(["pending_verification", "active", "suspended", "graduated", "withdrawn"])
+      .optional(),
+    bio: z.string().max(1000).optional(),
+    address: z.string().max(500).optional().nullable(),
+    emergency_contact: z.string().max(250).optional().nullable(),
+  })
+  .strict()
+  .refine((val) => Object.keys(val).some((k) => k !== "id"), {
+    message: "At least one student field must be provided",
+  });
+
+export const adminStudentDeleteSchema = z
+  .object({
+    id: z.string().uuid("Valid student ID is required"),
   })
   .strict();

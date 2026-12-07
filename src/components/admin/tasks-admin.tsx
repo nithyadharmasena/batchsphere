@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -12,7 +11,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatDateTime } from "@/lib/utils";
 
 export function TasksAdminManager({
-  userId,
   tasks,
   modules,
 }: {
@@ -33,23 +31,39 @@ export function TasksAdminManager({
   const [moduleId, setModuleId] = React.useState("");
   const [dueDate, setDueDate] = React.useState("");
   const [priority, setPriority] = React.useState("medium");
+  const [submitting, setSubmitting] = React.useState(false);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = createClient();
-    const { error } = await supabase.from("tasks").insert({
-      title: title.trim(),
-      description: description.trim(),
-      module_id: moduleId || null,
-      due_date: dueDate ? new Date(dueDate).toISOString() : null,
-      priority,
-      created_by: userId,
-    });
-    if (error) return toast.error(error.message);
-    toast.success("Task created");
-    setTitle("");
-    setDescription("");
-    router.refresh();
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          description: description.trim(),
+          module_id: moduleId || null,
+          due_date: dueDate ? new Date(dueDate).toISOString() : null,
+          priority,
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to create task");
+        return;
+      }
+      toast.success("Task created");
+      setTitle("");
+      setDescription("");
+      setModuleId("");
+      setDueDate("");
+      setPriority("medium");
+      router.refresh();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -90,8 +104,8 @@ export function TasksAdminManager({
                 <option value="medium">Medium Priority</option>
                 <option value="high">High Priority</option>
               </select>
-              <Button type="submit">
-                <Plus className="h-3.5 w-3.5" /> Create Task
+              <Button type="submit" disabled={submitting}>
+                <Plus className="h-3.5 w-3.5" /> {submitting ? "Creating..." : "Create Task"}
               </Button>
             </div>
           </form>

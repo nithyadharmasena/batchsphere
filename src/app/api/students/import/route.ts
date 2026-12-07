@@ -1,37 +1,152 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import { validateStudentImportRows } from "@/lib/import/csv-students";
 import { recordAuditLog } from "@/lib/audit";
 import type { VerificationStatus } from "@/types/database";
 
+const IN_CHUNK_SIZE = 200;
+
+const importRequestSchema = z.object({
+  filename: z.string().trim().min(1).max(255).optional().default("import.csv"),
+  rows: z
+    .array(z.record(z.unknown()))
+    .min(1, "No rows provided")
+    .max(2000, "Maximum 2000 rows per import batch"),
+});
+
+function chunkArray<T>(items: T[], size: number): T[][] {
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 export async function POST(request: Request) {
   const ctx = await getAuthContext();
-  if (!ctx || !hasPermission(ctx, "students.import_export")) {
+  if (!ctx) {
+    return NextResponse.json({ error: "Authentication required" }, { status: 401 });
+  }
+  if (!hasPermission(ctx, "students.import_export")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = await request.json();
-  const filename = String(body.filename ?? "import.csv");
-  const rows = Array.isArray(body.rows) ? body.rows : [];
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
+  }
 
-  if (rows.length === 0) {
-    return NextResponse.json({ error: "No rows provided" }, { status: 400 });
+  const parsedPayload = importRequestSchema.safeParse(rawBody);
+  if (!parsedPayload.success) {
+    return NextResponse.json(
+      {
+        error:
+          parsedPayload.error.errors[0]?.message ?? "Invalid student import payload",
+      },
+      { status: 400 }
+    );
+  }
+
+  const { filename, rows } = parsedPayload.data;
+
+  const regCandidates = new Set<string>();
+  const emailCandidates = new Set<string>();
+  const indexCandidates = new Set<string>();
+
+  for (const raw of rows) {
+    const reg = String(
+      raw.registration_number ?? raw.reg_no ?? raw.RegistrationNumber ?? ""
+    ).trim();
+    if (reg) {
+      regCandidates.add(reg.toUpperCase());
+      regCandidates.add(reg.toLowerCase());
+      regCandidates.add(reg);
+    }
+
+    const email = String(raw.email ?? raw.Email ?? "").trim();
+    if (email) {
+      emailCandidates.add(email.toLowerCase());
+      emailCandidates.add(email);
+    }
+
+    const indexNo = raw.index_number != null ? String(raw.index_number).trim() : "";
+    if (indexNo) {
+      indexCandidates.add(indexNo);
+      indexCandidates.add(indexNo.toUpperCase());
+      indexCandidates.add(indexNo.toLowerCase());
+    }
   }
 
   const supabase = await createClient();
-  const [{ data: existingStudents }, { data: departments }] = await Promise.all([
-    supabase.from("students").select("registration_number, email"),
-    supabase.from("departments").select("id, code"),
+  const { data: departments, error: deptError } = await supabase
+    .from("departments")
+    .select("id, code");
+
+  if (deptError) {
+    console.error("[students/import] Failed to load departments:", deptError.message);
+    return NextResponse.json({ error: "Failed to load departments" }, { status: 500 });
+  }
+
+  const existingRegs = new Set<string>();
+  const existingEmails = new Set<string>();
+  const existingIndexes = new Set<string>();
+
+  const regChunks = chunkArray(Array.from(regCandidates), IN_CHUNK_SIZE);
+  const emailChunks = chunkArray(Array.from(emailCandidates), IN_CHUNK_SIZE);
+  const indexChunks = chunkArray(Array.from(indexCandidates), IN_CHUNK_SIZE);
+
+  const lookupResults = await Promise.all([
+    ...regChunks.map((chunk) =>
+      supabase
+        .from("students")
+        .select("registration_number")
+        .in("registration_number", chunk)
+    ),
+    ...emailChunks.map((chunk) =>
+      supabase.from("students").select("email").in("email", chunk)
+    ),
+    ...indexChunks.map((chunk) =>
+      supabase.from("students").select("index_number").in("index_number", chunk)
+    ),
   ]);
 
-  const existingRegs = new Set((existingStudents ?? []).map((s) => s.registration_number));
-  const existingEmails = new Set((existingStudents ?? []).map((s) => s.email));
+  for (const res of lookupResults) {
+    if (res.error) {
+      console.error("[students/import] Scoped duplicate lookup failed:", res.error.message);
+      return NextResponse.json(
+        { error: "Failed to validate existing student records" },
+        { status: 500 }
+      );
+    }
+    for (const row of res.data ?? []) {
+      if ("registration_number" in row && row.registration_number) {
+        existingRegs.add(row.registration_number);
+      }
+      if ("email" in row && row.email) {
+        existingEmails.add(row.email);
+      }
+      if ("index_number" in row && row.index_number) {
+        existingIndexes.add(row.index_number);
+      }
+    }
+  }
+
   const deptByCode = new Map(
     (departments ?? []).map((d) => [d.code.toUpperCase(), d.id])
   );
+  const validDeptCodes = new Set(deptByCode.keys());
 
-  const validation = validateStudentImportRows(rows, existingRegs, existingEmails);
+  const validation = validateStudentImportRows(
+    rows,
+    existingRegs,
+    existingEmails,
+    existingIndexes,
+    validDeptCodes
+  );
 
   let importedCount = 0;
   if (validation.validRows.length > 0) {
@@ -50,14 +165,15 @@ export async function POST(request: Request) {
       };
     });
 
-    const { error } = await supabase.from("students").insert(insertPayload);
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    const { error: insertError } = await supabase.from("students").insert(insertPayload);
+    if (insertError) {
+      console.error("[students/import] Student insert failed:", insertError.message);
+      return NextResponse.json({ error: insertError.message }, { status: 500 });
     }
     importedCount = insertPayload.length;
   }
 
-  await supabase.from("student_import_batches").insert({
+  const { error: batchError } = await supabase.from("student_import_batches").insert({
     filename,
     total_rows: rows.length,
     imported_rows: importedCount,
@@ -69,11 +185,20 @@ export async function POST(request: Request) {
         rowNumber: d.rowNumber,
         registration_number: d.registration_number,
         email: d.email,
+        index_number: d.index_number ?? null,
         reason: d.reason,
       })),
     ],
     imported_by: ctx.userId,
   });
+
+  if (batchError) {
+    console.error("[students/import] Failed to record import batch:", batchError.message);
+    return NextResponse.json(
+      { error: "Students imported, but failed to record import batch history." },
+      { status: 500 }
+    );
+  }
 
   await recordAuditLog({
     actorId: ctx.userId,

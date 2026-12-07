@@ -4,7 +4,6 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Megaphone, Pin, Plus, Trash2 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input, Textarea } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -31,7 +30,6 @@ interface Announcement {
 const ALL_DEPARTMENTS_SENTINEL = "__all__";
 
 export function AnnouncementsManager({
-  userId,
   initialItems,
   departments,
 }: {
@@ -45,32 +43,61 @@ export function AnnouncementsManager({
   const [priority, setPriority] = React.useState("normal");
   const [deptId, setDeptId] = React.useState("");
   const [isPinned, setIsPinned] = React.useState(false);
+  const [submitting, setSubmitting] = React.useState(false);
+  const [busyId, setBusyId] = React.useState<string | null>(null);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const supabase = createClient();
-    const { error } = await supabase.from("announcements").insert({
-      title: title.trim(),
-      content: content.trim(),
-      priority,
-      is_pinned: isPinned,
-      target_department_id: deptId || null,
-      author_id: userId,
-    });
-    if (error) return toast.error(error.message);
-    toast.success("Announcement published");
-    setTitle("");
-    setContent("");
-    setIsPinned(false);
-    router.refresh();
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/admin/announcements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: title.trim(),
+          content: content.trim(),
+          priority,
+          is_pinned: isPinned,
+          target_department_id: deptId || null,
+        }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to publish announcement");
+        return;
+      }
+      toast.success("Announcement published");
+      setTitle("");
+      setContent("");
+      setPriority("normal");
+      setDeptId("");
+      setIsPinned(false);
+      router.refresh();
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleDelete = async (id: string) => {
-    const supabase = createClient();
-    const { error } = await supabase.from("announcements").delete().eq("id", id);
-    if (error) return toast.error(error.message);
-    toast.success("Announcement removed");
-    router.refresh();
+    if (busyId) return;
+    setBusyId(id);
+    try {
+      const res = await fetch("/api/admin/announcements", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        toast.error(body.error ?? "Failed to delete announcement");
+        return;
+      }
+      toast.success("Announcement removed");
+      router.refresh();
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -161,8 +188,8 @@ export function AnnouncementsManager({
                 <span>Pin to top</span>
               </label>
 
-              <Button type="submit" className="sm:ml-auto">
-                <Plus className="h-3.5 w-3.5" /> Publish
+              <Button type="submit" className="sm:ml-auto" disabled={submitting}>
+                <Plus className="h-3.5 w-3.5" /> {submitting ? "Publishing..." : "Publish"}
               </Button>
             </div>
           </form>
@@ -216,7 +243,8 @@ export function AnnouncementsManager({
                   variant="ghost"
                   size="icon"
                   aria-label={`Delete ${item.title}`}
-                  onClick={() => handleDelete(item.id)}
+                  disabled={busyId === item.id}
+                  onClick={() => void handleDelete(item.id)}
                 >
                   <Trash2 className="h-4 w-4 text-muted-foreground" />
                 </Button>
