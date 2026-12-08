@@ -280,7 +280,7 @@ function jsonResponse(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: NO_STORE_HEADERS });
 }
 
-export function isMissingColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+function isMissingColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
   if (!error) return false;
   if (error.code === "42703" || error.code === "PGRST204") return true;
   const msg = error.message ?? "";
