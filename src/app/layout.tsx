@@ -6,8 +6,8 @@ import { SuccessFeedbackProvider } from "@/components/ui/success-feedback";
 import { getAppBranding, getThemeSettings } from "@/lib/settings";
 import "./globals.css";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono" });
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-mono", display: "swap" });
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +54,7 @@ export default async function RootLayout({
         >
           {children}
           <SuccessFeedbackProvider />
-          <Toaster richColors position="bottom-right" />
+          <Toaster richColors position="bottom-right" className="font-sans" />
         </ThemeProvider>
       </body>
     </html>

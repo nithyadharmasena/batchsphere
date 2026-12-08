@@ -205,7 +205,7 @@ export default async function PortalAcademicsPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card className="glass-surface">
           <CardHeader className="flex flex-row items-center gap-2 pb-3">
-            <CalendarDays className="h-4 w-4 text-aurora-violet dark:text-aurora-cyan" aria-hidden="true" />
+            <CalendarDays className="h-4 w-4 text-aurora-text-violet dark:text-aurora-text-cyan" aria-hidden="true" />
             <div>
               <CardTitle className="text-base">
                 Academic Calendar{ctx.departmentCode ? ` · ${ctx.departmentCode}` : ""}
@@ -263,7 +263,7 @@ export default async function PortalAcademicsPage() {
 
         <Card className="glass-surface">
           <CardHeader className="flex flex-row items-center gap-2 pb-3">
-            <BookOpen className="h-4 w-4 text-aurora-blue" aria-hidden="true" />
+            <BookOpen className="h-4 w-4 text-aurora-text-blue" aria-hidden="true" />
             <div>
               <CardTitle className="text-base">
                 Curriculum Modules{ctx.departmentCode ? ` · ${ctx.departmentCode}` : ""}

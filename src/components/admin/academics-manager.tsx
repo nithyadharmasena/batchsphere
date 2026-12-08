@@ -895,11 +895,11 @@ export function AcademicsManager({
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-xs font-semibold">{d.code}</span>
                           <span className="truncate font-medium">{d.name}</span>
-                          <Badge variant={d.is_active ? "default" : "secondary"} className="text-[11px]">
+                          <Badge variant={d.is_active ? "default" : "secondary"} className="text-xs">
                             {d.is_active ? "Active" : "Inactive"}
                           </Badge>
                           {isOwnDept && (
-                            <Badge variant="outline" className="text-[11px]">
+                            <Badge variant="outline" className="text-xs">
                               Assigned
                             </Badge>
                           )}
@@ -933,7 +933,9 @@ export function AcademicsManager({
                             >
                               <Power
                                 className={`h-3.5 w-3.5 ${
-                                  d.is_active ? "text-emerald-500" : "text-muted-foreground"
+                                  d.is_active
+                                    ? "text-emerald-700 dark:text-emerald-300"
+                                    : "text-muted-foreground"
                                 }`}
                                 aria-hidden="true"
                               />
@@ -1148,16 +1150,16 @@ export function AcademicsManager({
                           <span className="font-mono text-xs font-semibold">{m.code}</span>
                           <span className="truncate font-medium">{m.title}</span>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-                          <Badge variant="secondary" className="text-[11px]">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <Badge variant="secondary" className="text-xs">
                             {dept ? dept.code : "Shared"}
                           </Badge>
                           {sem && (
-                            <Badge variant="outline" className="text-[11px]">
+                            <Badge variant="outline" className="text-xs">
                               {sem.name}
                             </Badge>
                           )}
-                          <Badge variant="outline" className="text-[11px]">
+                          <Badge variant="outline" className="text-xs">
                             {m.is_core ? "Core" : "Elective"}
                           </Badge>
                         </div>
@@ -1281,7 +1283,7 @@ export function AcademicsManager({
                       <div className="flex items-center gap-2">
                         <span className="truncate font-medium">{y.name}</span>
                         {y.is_current && (
-                          <Badge variant="default" className="text-[11px]">
+                          <Badge variant="default" className="text-xs">
                             Current
                           </Badge>
                         )}

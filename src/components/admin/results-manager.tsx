@@ -227,8 +227,12 @@ export function ResultsManager({
           ) : (
             initialResults.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="whitespace-nowrap font-mono text-xs">
-                  {r.student?.registration_number} — {r.student?.full_name}
+                <TableCell>
+                  <span className="whitespace-nowrap font-mono text-xs">
+                    {r.student?.registration_number}
+                  </span>
+                  {" — "}
+                  <span className="break-words">{r.student?.full_name}</span>
                 </TableCell>
                 <TableCell>
                   {r.module?.code} · {r.module?.title}

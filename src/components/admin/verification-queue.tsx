@@ -430,7 +430,7 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border border-border/70">
+      <div className="rounded-lg border border-border/70">
         <Table>
           <TableHeader>
             <TableRow>

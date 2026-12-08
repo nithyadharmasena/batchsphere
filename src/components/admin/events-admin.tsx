@@ -181,7 +181,7 @@ export function EventsAdminManager({
       <Card>
         <CardHeader className="border-b border-border/60 pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-aurora-blue/25 bg-aurora-blue/15 text-aurora-blue">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-aurora-blue/25 bg-aurora-blue/15 text-aurora-text-blue">
               <Calendar className="h-4 w-4" />
             </div>
             <CardTitle className="text-base">Schedule Event or Meeting</CardTitle>
@@ -408,15 +408,15 @@ export function EventsAdminManager({
                 </CardHeader>
                 <CardContent className="space-y-2.5 text-xs text-muted-foreground">
                   <p className="flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5 shrink-0 text-aurora-blue" />
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-aurora-text-blue" />
                     <span>{formatDateTime(ev.start_time)}</span>
                   </p>
                   <p className="flex items-center gap-1.5">
-                    <MapPin className="h-3.5 w-3.5 shrink-0 text-aurora-cyan" />
+                    <MapPin className="h-3.5 w-3.5 shrink-0 text-aurora-text-cyan" />
                     <span>{ev.location ?? "Online / TBA"}</span>
                   </p>
                   <p className="flex items-center gap-1.5 pt-1 font-medium text-foreground">
-                    <Users className="h-3.5 w-3.5 shrink-0 text-aurora-violet" />
+                    <Users className="h-3.5 w-3.5 shrink-0 text-aurora-text-violet" />
                     <span>{ev.event_registrations?.length ?? 0} registered</span>
                   </p>
 

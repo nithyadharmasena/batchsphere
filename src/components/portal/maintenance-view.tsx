@@ -57,7 +57,7 @@ export function PortalMaintenanceView({
     <div className="flex min-h-screen items-center justify-center bg-transparent px-4 py-10">
       <Card className="glass-surface w-full max-w-md border text-center">
         <CardHeader className="space-y-2">
-          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-400">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-700 dark:text-amber-300">
             <Wrench className="h-5 w-5" aria-hidden="true" />
           </div>
           <div className="flex justify-center">

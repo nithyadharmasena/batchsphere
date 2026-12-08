@@ -155,7 +155,7 @@ export function AdminLoginForm({
 
       <Card className="glass-elevated w-full max-w-md border aurora-fade-up aurora-delay-1">
         <CardHeader className="space-y-2 text-center">
-          <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/30 bg-aurora-violet/10 px-3 py-1 text-[11px] font-medium text-aurora-violet dark:text-aurora-cyan">
+          <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/30 bg-aurora-violet/10 px-3 py-1 text-xs font-medium text-aurora-text-violet dark:text-aurora-text-cyan">
             <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
             Google OAuth Restricted Access
           </div>

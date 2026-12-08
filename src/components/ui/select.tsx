@@ -16,7 +16,7 @@ const SelectTrigger = React.forwardRef<
   <SelectPrimitive.Trigger
     ref={ref}
     className={cn(
-      "flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input/90 bg-background/85 px-3 py-2 text-sm text-foreground shadow-sm transition-colors placeholder:text-muted-foreground/80 hover:border-border focus:border-aurora-violet/50 aurora-ring disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-50 motion-reduce:transition-none [&>span]:line-clamp-1 [&>span]:text-left",
+      "flex h-9 w-full min-w-0 items-center justify-between gap-2 rounded-md border border-input/90 bg-background/85 px-3 py-2 text-sm text-foreground shadow-sm transition-colors placeholder:text-placeholder hover:border-border focus:border-aurora-violet/50 aurora-ring disabled:cursor-not-allowed disabled:bg-muted/40 disabled:opacity-50 motion-reduce:transition-none [&>span]:line-clamp-1 [&>span]:text-left",
       className
     )}
     {...props}
@@ -115,7 +115,7 @@ const SelectItem = React.forwardRef<
   >
     <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
       <SelectPrimitive.ItemIndicator>
-        <Check className="h-4 w-4 text-aurora-violet dark:text-aurora-cyan" />
+        <Check className="h-4 w-4 text-aurora-text-violet dark:text-aurora-text-cyan" />
       </SelectPrimitive.ItemIndicator>
     </span>
     <SelectPrimitive.ItemText>{children}</SelectPrimitive.ItemText>

@@ -606,7 +606,7 @@ export function CsvImportWizard({
         <div className="border-b border-border/70 bg-card/80 px-6 py-4">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg">
-              <FileSpreadsheet className="h-5 w-5 text-aurora-cyan" aria-hidden="true" />
+              <FileSpreadsheet className="h-5 w-5 text-aurora-text-cyan" aria-hidden="true" />
               Flexible Student CSV / Excel Import
             </DialogTitle>
             <DialogDescription>
@@ -631,7 +631,7 @@ export function CsvImportWizard({
                   }`}
                 >
                   <span
-                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${
+                    className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
                       active
                         ? "bg-aurora-cyan text-slate-950"
                         : completed
@@ -687,7 +687,7 @@ export function CsvImportWizard({
                 }}
                 className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-border/80 bg-background/50 px-6 py-12 text-center transition-colors hover:border-aurora-cyan/60"
               >
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-aurora-cyan/15 text-aurora-cyan">
+                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-aurora-cyan/15 text-aurora-text-cyan">
                   {parsingFile ? (
                     <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
                   ) : (
@@ -923,7 +923,7 @@ export function CsvImportWizard({
                                   ? "success"
                                   : "default"
                             }
-                            className="capitalize text-[11px]"
+                            className="capitalize text-xs"
                           >
                             {target === IGNORE_MAPPING_VALUE ? "ignored" : conf}
                           </Badge>
@@ -1024,7 +1024,7 @@ export function CsvImportWizard({
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
                 <div className="rounded-lg border border-border/70 bg-card/70 p-3">
-                  <p className="text-[11px] uppercase tracking-wider text-muted-foreground">
+                  <p className="text-xs uppercase tracking-wider text-muted-foreground">
                     Total Rows
                   </p>
                   <p className="mt-1 text-xl font-semibold tabular-nums">
@@ -1032,7 +1032,7 @@ export function CsvImportWizard({
                   </p>
                 </div>
                 <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3">
-                  <p className="text-[11px] uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                  <p className="text-xs uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
                     New Inserts
                   </p>
                   <p className="mt-1 text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
@@ -1040,15 +1040,15 @@ export function CsvImportWizard({
                   </p>
                 </div>
                 <div className="rounded-lg border border-aurora-cyan/40 bg-aurora-cyan/10 p-3">
-                  <p className="text-[11px] uppercase tracking-wider text-aurora-cyan">
+                  <p className="text-xs uppercase tracking-wider text-aurora-text-cyan">
                     Existing Matches
                   </p>
-                  <p className="mt-1 text-xl font-semibold tabular-nums text-aurora-cyan">
+                  <p className="mt-1 text-xl font-semibold tabular-nums text-aurora-text-cyan">
                     {previewData.summary.existingMatches}
                   </p>
                 </div>
                 <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3">
-                  <p className="text-[11px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                  <p className="text-xs uppercase tracking-wider text-amber-700 dark:text-amber-300">
                     File Duplicates
                   </p>
                   <p className="mt-1 text-xl font-semibold tabular-nums text-amber-700 dark:text-amber-300">
@@ -1056,7 +1056,7 @@ export function CsvImportWizard({
                   </p>
                 </div>
                 <div className="rounded-lg border border-destructive/35 bg-destructive/10 p-3">
-                  <p className="text-[11px] uppercase tracking-wider text-red-700 dark:text-red-300">
+                  <p className="text-xs uppercase tracking-wider text-red-700 dark:text-red-300">
                     Errors
                   </p>
                   <p className="mt-1 text-xl font-semibold tabular-nums text-red-700 dark:text-red-300">
@@ -1188,7 +1188,7 @@ export function CsvImportWizard({
                             </span>
                           )}
                           {row.warnings.length > 0 && (
-                            <span className="block text-[11px] text-amber-600 dark:text-amber-300">
+                            <span className="block text-xs text-amber-700 dark:text-amber-300">
                               {row.warnings.join(" ")}
                             </span>
                           )}
@@ -1262,7 +1262,7 @@ export function CsvImportWizard({
 
               {importReport.duplicates.length > 0 && (
                 <div className="space-y-2">
-                  <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-600 dark:text-amber-300">
+                  <p className="flex items-center gap-1.5 text-xs font-semibold text-amber-700 dark:text-amber-300">
                     <RefreshCw className="h-4 w-4" aria-hidden="true" /> Duplicates / Skipped (
                     {importReport.duplicates.length})
                   </p>

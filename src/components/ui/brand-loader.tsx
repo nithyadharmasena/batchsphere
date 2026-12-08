@@ -74,7 +74,7 @@ export function BrandPageLoader({
           <p className="text-xl font-bold tracking-tight text-foreground">
             {appName}
           </p>
-          <p className="text-xs font-medium tracking-wide text-aurora-violet dark:text-aurora-cyan">
+          <p className="text-xs font-medium tracking-wide text-aurora-text-violet dark:text-aurora-text-cyan">
             {tagline}
           </p>
         </div>

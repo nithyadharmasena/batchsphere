@@ -10,8 +10,48 @@ const config: Config = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["var(--font-inter)", "system-ui", "sans-serif"],
-        mono: ["var(--font-mono)", "ui-monospace", "monospace"],
+        sans: [
+          "var(--font-inter)",
+          "Noto Sans Sinhala",
+          "Nirmala UI",
+          "Iskoola Pota",
+          "Noto Sans Tamil",
+          "Latha",
+          "system-ui",
+          "sans-serif",
+        ],
+        mono: [
+          "var(--font-mono)",
+          "SFMono-Regular",
+          "Consolas",
+          "Liberation Mono",
+          "monospace",
+        ],
+      },
+      fontSize: {
+        "2xl": [
+          "var(--type-page-title)",
+          { lineHeight: "var(--line-page-title)", letterSpacing: "-0.025em" },
+        ],
+        "3xl": [
+          "var(--type-page-title-lg)",
+          { lineHeight: "var(--line-page-title-lg)", letterSpacing: "-0.025em" },
+        ],
+        "section-title": [
+          "var(--type-section-title)",
+          { lineHeight: "var(--line-section-title)" },
+        ],
+        "card-title": [
+          "var(--type-card-title)",
+          { lineHeight: "var(--line-card-title)" },
+        ],
+        "body-copy": ["var(--type-body)", { lineHeight: "var(--line-body)" }],
+        "data-copy": ["var(--type-data)", { lineHeight: "var(--line-data)" }],
+        "secondary-copy": [
+          "var(--type-secondary)",
+          { lineHeight: "var(--line-secondary)" },
+        ],
+        "form-label": ["var(--type-label)", { lineHeight: "var(--line-label)" }],
       },
       colors: {
         border: "hsl(var(--border))",
@@ -30,11 +70,14 @@ const config: Config = {
         destructive: {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
+          button: "hsl(var(--destructive-button))",
+          "button-hover": "hsl(var(--destructive-button-hover))",
         },
         muted: {
           DEFAULT: "hsl(var(--muted))",
           foreground: "hsl(var(--muted-foreground))",
         },
+        placeholder: "hsl(var(--placeholder-foreground))",
         accent: {
           DEFAULT: "hsl(var(--accent))",
           foreground: "hsl(var(--accent-foreground))",
@@ -51,7 +94,15 @@ const config: Config = {
           violet: "hsl(var(--aurora-violet))",
           blue: "hsl(var(--aurora-blue))",
           cyan: "hsl(var(--aurora-cyan))",
+          text: {
+            violet: "hsl(var(--aurora-violet-text))",
+            blue: "hsl(var(--aurora-blue-text))",
+            cyan: "hsl(var(--aurora-cyan-text))",
+          },
         },
+      },
+      textColor: {
+        destructive: "hsl(var(--destructive-text))",
       },
       borderRadius: {
         lg: "var(--radius)",

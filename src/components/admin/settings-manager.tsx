@@ -890,7 +890,7 @@ export function SettingsManager() {
                             <div>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-sm font-semibold">{theme.name}</span>
-                                <Badge variant="outline" className="text-[10px] capitalize">
+                                <Badge variant="outline" className="text-xs capitalize">
                                   {theme.modeHint}
                                 </Badge>
                               </div>
@@ -1198,7 +1198,7 @@ export function SettingsManager() {
                     modCfg.visibility === "maintenance"
                   ) {
                     return (
-                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                      <p className="text-xs text-amber-700 dark:text-amber-300">
                         Note: {PORTAL_MODULE_META[selectedOption.moduleKey].label} is currently{" "}
                         {modCfg.visibility === "maintenance" ? "in maintenance" : "hidden/disabled"},
                         so student logins will automatically redirect to{" "}
@@ -1227,7 +1227,7 @@ export function SettingsManager() {
                     })
                   }
                 />
-                <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="px-1 text-xs leading-relaxed text-muted-foreground">
                   Transparency &amp; Accessibility Note: Client-side copy deterrence only discourages
                   accidental or casual copying on read-only portal pages without interfering with{" "}
                   <code className="rounded bg-muted px-1 py-0.5 font-mono">Tab</code> /{" "}

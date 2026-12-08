@@ -347,7 +347,7 @@ export function AppShell({
             <span className="block truncate text-sm font-semibold tracking-tight">
               {resolvedAppName}
             </span>
-            <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            <span className="block text-xs font-medium uppercase tracking-wider text-muted-foreground">
               {sidebarSubtitle}
             </span>
           </div>
@@ -366,7 +366,7 @@ export function AppShell({
         {navGroups.map((group) => (
           <div key={group.label} className="space-y-1">
             {mode === "admin" && (
-              <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+              <p className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 {group.label}
               </p>
             )}
@@ -400,7 +400,7 @@ export function AppShell({
                     className={cn(
                       "h-4 w-4 shrink-0 transition-colors",
                       active
-                        ? "text-aurora-violet dark:text-aurora-cyan"
+                        ? "text-aurora-text-violet dark:text-aurora-text-cyan"
                         : "text-muted-foreground group-hover:text-foreground"
                     )}
                   />
@@ -419,7 +419,7 @@ export function AppShell({
             onClick={() => setMobileOpen(false)}
             className="flex w-full items-center justify-center gap-2 rounded-md border border-border/70 bg-background/50 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-aurora-violet/35 hover:bg-accent/70 aurora-ring"
           >
-            <ArrowLeftRight className="h-3.5 w-3.5 text-aurora-blue" />
+            <ArrowLeftRight className="h-3.5 w-3.5 text-aurora-text-blue" />
             {mode === "admin" ? "Switch to Student Portal" : "Switch to Admin Panel"}
           </Link>
         )}
@@ -434,10 +434,10 @@ export function AppShell({
           />
           <div className="min-w-0 flex-1">
             <p className="truncate text-xs font-medium text-foreground">{user.fullName}</p>
-            <p className="truncate text-[11px] text-muted-foreground">{roleLabel}</p>
+            <p className="truncate text-xs text-muted-foreground">{roleLabel}</p>
             {assignedDepartmentLabel && (
               <p
-                className="truncate text-[10px] font-medium text-aurora-blue dark:text-aurora-cyan"
+                className="truncate text-xs font-medium text-aurora-text-blue dark:text-aurora-text-cyan"
                 title={assignedDepartmentLabel}
               >
                 {assignedDepartmentLabel}
@@ -533,7 +533,7 @@ export function AppShell({
                     initials={initials}
                     sizeClass="h-7 w-7"
                   />
-                  <span className="hidden max-w-[120px] truncate text-xs font-medium text-foreground sm:inline">
+                  <span className="hidden max-w-[120px] truncate text-sm font-medium text-foreground sm:inline">
                     {user.fullName}
                   </span>
                   <ChevronsUpDown className="hidden h-3.5 w-3.5 text-muted-foreground sm:inline" />
@@ -557,23 +557,23 @@ export function AppShell({
                       sizeClass="h-9 w-9"
                     />
                     <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="truncate text-xs font-semibold text-foreground">
+                      <p className="truncate text-sm font-semibold text-foreground">
                         {user.fullName}
                       </p>
-                      <p className="truncate text-[11px] text-muted-foreground">
+                      <p className="truncate text-xs text-muted-foreground">
                         {user.email}
                       </p>
                       <div className="mt-1 flex flex-wrap items-center gap-1">
                         <Badge
                           variant="secondary"
-                          className="px-1.5 py-0 text-[10px] font-medium"
+                          className="px-1.5 py-0 text-xs font-medium"
                         >
                           {roleLabel}
                         </Badge>
                         {assignedDepartmentLabel && (
                           <Badge
                             variant="outline"
-                            className="max-w-full truncate px-1.5 py-0 text-[10px] font-medium text-aurora-blue dark:text-aurora-cyan"
+                            className="max-w-full truncate px-1.5 py-0 text-xs font-medium text-aurora-text-blue dark:text-aurora-text-cyan"
                             title={assignedDepartmentLabel}
                           >
                             {assignedDepartmentLabel}
@@ -588,7 +588,7 @@ export function AppShell({
                   <DropdownMenu.Item asChild>
                     <Link
                       href={profileHref}
-                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none transition-colors hover:bg-accent focus:bg-accent"
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none transition-colors hover:bg-accent focus:bg-accent"
                     >
                       <User className="h-3.5 w-3.5 text-muted-foreground" />
                       My Profile
@@ -599,7 +599,7 @@ export function AppShell({
                     <DropdownMenu.Item asChild>
                       <Link
                         href={mode === "admin" ? "/portal" : "/admin"}
-                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs outline-none transition-colors hover:bg-accent focus:bg-accent"
+                        className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none transition-colors hover:bg-accent focus:bg-accent"
                       >
                         <ArrowLeftRight className="h-3.5 w-3.5 text-muted-foreground" />
                         {mode === "admin" ? "Switch to Student Portal" : "Switch to Admin Panel"}
@@ -612,7 +612,7 @@ export function AppShell({
                   <DropdownMenu.Item
                     disabled={signingOut}
                     onSelect={handleSignOut}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-xs text-destructive outline-none transition-colors hover:bg-destructive/10 focus:bg-destructive/10 data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm text-destructive outline-none transition-colors hover:bg-destructive/10 focus:bg-destructive/10 data-[disabled]:pointer-events-none data-[disabled]:opacity-50"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     {signingOut ? "Signing out..." : "Sign out"}
@@ -623,7 +623,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 p-4 lg:p-6">
+        <main className="type-body-copy min-w-0 flex-1 p-4 lg:p-6">
           <div className="aurora-page-enter mx-auto max-w-7xl space-y-6">{children}</div>
         </main>
       </div>

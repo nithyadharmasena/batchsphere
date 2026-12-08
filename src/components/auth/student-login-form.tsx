@@ -180,7 +180,7 @@ export function StudentLoginForm({
             <h1 className="text-3xl font-bold tracking-tight text-foreground">
               {resolvedAppName}
             </h1>
-            <p className="text-xs font-medium tracking-wide text-aurora-violet dark:text-aurora-cyan">
+            <p className="text-xs font-medium tracking-wide text-aurora-text-violet dark:text-aurora-text-cyan">
               {tagline}
             </p>
           </div>
@@ -193,7 +193,7 @@ export function StudentLoginForm({
             className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-aurora-cyan/60 to-transparent"
           />
           <CardHeader className="space-y-1.5 pb-4 text-center">
-            <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-[11px] font-medium text-aurora-violet dark:text-aurora-cyan">
+            <div className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-xs font-medium text-aurora-text-violet dark:text-aurora-text-cyan">
               <ShieldCheck className="h-3 w-3" aria-hidden="true" />
               Student Portal Access
             </div>

@@ -123,21 +123,21 @@ function ActorTypeBadge({ actorType }: { actorType: AuditActorType }) {
   switch (actorType) {
     case "admin":
       return (
-        <Badge variant="default" className="gap-1 text-[11px]">
+        <Badge variant="default" className="gap-1 text-xs">
           <UserCog className="h-3 w-3" />
           Admin
         </Badge>
       );
     case "student":
       return (
-        <Badge variant="secondary" className="gap-1 text-[11px]">
+        <Badge variant="secondary" className="gap-1 text-xs">
           <User className="h-3 w-3" />
           Student
         </Badge>
       );
     case "system":
       return (
-        <Badge variant="outline" className="gap-1 text-[11px]">
+        <Badge variant="outline" className="gap-1 text-xs">
           <Cpu className="h-3 w-3" />
           System
         </Badge>
@@ -617,7 +617,7 @@ export function AuditLogsViewer({
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge
                               variant="outline"
-                              className="text-[10px] font-medium"
+                              className="text-xs font-medium"
                               title={
                                 log.resolved_actor_role.isFallback
                                   ? `Resolved via fallback (${log.resolved_actor_role.source.replace(/_/g, " ")})`
@@ -630,12 +630,12 @@ export function AuditLogsViewer({
                                 : ""}
                             </Badge>
                             {log.resolved_actor_role.departmentShortLabel && (
-                              <Badge variant="secondary" className="text-[10px]">
+                              <Badge variant="secondary" className="text-xs">
                                 {log.resolved_actor_role.departmentShortLabel}
                               </Badge>
                             )}
                             {log.resolved_actor_role.isFallback && (
-                              <span className="text-[10px] text-muted-foreground">
+                              <span className="text-xs text-muted-foreground">
                                 (Legacy)
                               </span>
                             )}
@@ -654,12 +654,12 @@ export function AuditLogsViewer({
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
                       <span className="capitalize">{log.entity_type.replace(/_/g, " ")}</span>
                       {log.entity_id ? (
-                        <span className="ml-1 font-mono text-[11px] text-foreground/80">
+                        <span className="ml-1 font-mono text-xs text-foreground/80">
                           ({log.entity_id.slice(0, 8)})
                         </span>
                       ) : null}
                       {log.resolved_target_role && (
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-xs">
                           <span className="font-medium text-foreground">
                             {log.resolved_target_role.targetRoleLabel}
                           </span>
@@ -774,7 +774,7 @@ export function AuditLogsViewer({
                       <span className="mt-1 block font-medium text-foreground">
                         {selectedLog.resolved_actor_role.roleLabel}
                         {selectedLog.resolved_actor_role.isFallback && (
-                          <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                          <span className="ml-1.5 text-xs font-normal text-muted-foreground">
                             (Legacy fallback)
                           </span>
                         )}
@@ -829,7 +829,7 @@ export function AuditLogsViewer({
               {selectedLog.user_agent && (
                 <div className="space-y-1">
                   <span className="font-medium text-muted-foreground">User Agent</span>
-                  <p className="break-all rounded-md border bg-muted/20 p-2 font-mono text-[11px]">
+                  <p className="break-all rounded-md border bg-muted/20 p-2 font-mono text-xs">
                     {selectedLog.user_agent}
                   </p>
                 </div>
@@ -838,7 +838,7 @@ export function AuditLogsViewer({
               {hasPayload(selectedLog.metadata) && (
                 <div className="space-y-1">
                   <span className="font-medium text-muted-foreground">Metadata</span>
-                  <pre className="max-h-48 overflow-auto rounded-md border bg-muted/20 p-2.5 font-mono text-[11px]">
+                  <pre className="max-h-48 overflow-auto rounded-md border bg-muted/20 p-2.5 font-mono text-xs">
                     {JSON.stringify(selectedLog.metadata, null, 2)}
                   </pre>
                 </div>
@@ -847,7 +847,7 @@ export function AuditLogsViewer({
               {hasPayload(selectedLog.old_values) && (
                 <div className="space-y-1">
                   <span className="font-medium text-muted-foreground">Previous Values</span>
-                  <pre className="max-h-48 overflow-auto rounded-md border bg-muted/20 p-2.5 font-mono text-[11px]">
+                  <pre className="max-h-48 overflow-auto rounded-md border bg-muted/20 p-2.5 font-mono text-xs">
                     {JSON.stringify(selectedLog.old_values, null, 2)}
                   </pre>
                 </div>
@@ -856,7 +856,7 @@ export function AuditLogsViewer({
               {hasPayload(selectedLog.new_values) && (
                 <div className="space-y-1">
                   <span className="font-medium text-muted-foreground">New Values</span>
-                  <pre className="max-h-48 overflow-auto rounded-md border bg-muted/20 p-2.5 font-mono text-[11px]">
+                  <pre className="max-h-48 overflow-auto rounded-md border bg-muted/20 p-2.5 font-mono text-xs">
                     {JSON.stringify(selectedLog.new_values, null, 2)}
                   </pre>
                 </div>

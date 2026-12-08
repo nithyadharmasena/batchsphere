@@ -162,7 +162,7 @@ export default async function PortalDashboardPage() {
           subtitle: `${totalCredits} published credits`,
           href: "/portal/academics",
           icon: Award,
-          iconClass: "border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet",
+          iconClass: "border-aurora-violet/25 bg-aurora-violet/15 text-aurora-text-violet",
           glowClass: "hover:border-aurora-violet/45",
         }
       : null,
@@ -173,7 +173,7 @@ export default async function PortalDashboardPage() {
           subtitle: "Scheduled for your batch",
           href: "/portal/events",
           icon: Calendar,
-          iconClass: "border-aurora-blue/25 bg-aurora-blue/15 text-aurora-blue",
+          iconClass: "border-aurora-blue/25 bg-aurora-blue/15 text-aurora-text-blue",
           glowClass: "hover:border-aurora-blue/45",
         }
       : null,
@@ -184,7 +184,7 @@ export default async function PortalDashboardPage() {
           subtitle: "Assignments & deadlines",
           href: "/portal/tasks",
           icon: CheckSquare,
-          iconClass: "border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan",
+          iconClass: "border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-text-cyan",
           glowClass: "hover:border-aurora-cyan/45",
         }
       : null,
@@ -217,7 +217,7 @@ export default async function PortalDashboardPage() {
         />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-[11px] font-medium text-aurora-violet dark:text-aurora-cyan">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-xs font-medium text-aurora-text-violet dark:text-aurora-text-cyan">
               <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
               Student Portal
             </div>
@@ -237,7 +237,7 @@ export default async function PortalDashboardPage() {
                 className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-aurora-violet/40 hover:bg-accent/70 aurora-ring"
               >
                 <Award
-                  className="h-3.5 w-3.5 text-aurora-violet dark:text-aurora-cyan"
+                  className="h-3.5 w-3.5 text-aurora-text-violet dark:text-aurora-text-cyan"
                   aria-hidden="true"
                 />
                 Academic Records
@@ -271,7 +271,7 @@ export default async function PortalDashboardPage() {
           className="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm"
         >
           <ShieldAlert
-            className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+            className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
             aria-hidden="true"
           />
           <span>
@@ -334,7 +334,7 @@ export default async function PortalDashboardPage() {
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
             <div className="flex min-w-0 items-start gap-2.5">
               <CalendarDays
-                className="mt-0.5 h-4 w-4 shrink-0 text-aurora-violet dark:text-aurora-cyan"
+                className="mt-0.5 h-4 w-4 shrink-0 text-aurora-text-violet dark:text-aurora-text-cyan"
                 aria-hidden="true"
               />
               <div className="min-w-0">

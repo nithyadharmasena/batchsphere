@@ -183,7 +183,7 @@ export default async function AdminStudentDetailPage({
               {gpa.totalCredits} credits)
             </p>
             {(draftCount ?? 0) > 0 && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">
+              <p className="text-xs text-amber-700 dark:text-amber-300">
                 {draftCount} unpublished draft result{draftCount === 1 ? "" : "s"} excluded
               </p>
             )}

@@ -219,7 +219,7 @@ export default async function PortalDirectoryPage({
                   <TableCell className="whitespace-nowrap">
                     <div className="font-mono text-xs font-medium">{s.registration_number}</div>
                     {s.student_id && (
-                      <div className="font-mono text-[11px] text-muted-foreground">
+                      <div className="font-mono text-xs text-muted-foreground">
                         {s.student_id}
                       </div>
                     )}
@@ -248,7 +248,7 @@ export default async function PortalDirectoryPage({
                   <TableCell className="max-w-[220px]">
                     <div className="truncate text-xs text-foreground">{s.district ?? "—"}</div>
                     {s.school && (
-                      <div className="truncate text-[11px] text-muted-foreground" title={s.school}>
+                      <div className="truncate text-xs text-muted-foreground" title={s.school}>
                         {s.school}
                       </div>
                     )}
@@ -261,7 +261,7 @@ export default async function PortalDirectoryPage({
                             <Badge
                               key={cf.key}
                               variant="outline"
-                              className="text-[11px] font-normal"
+                              className="text-xs font-normal"
                             >
                               {cf.label}: {cf.value}
                             </Badge>

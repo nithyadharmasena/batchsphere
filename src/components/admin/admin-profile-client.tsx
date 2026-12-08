@@ -242,7 +242,7 @@ export function AdminProfileClient({
                   onChange={(e) => setFullName(e.target.value)}
                   placeholder="Your administrator name"
                 />
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Shown in the Admin Console header, audit activity, and representative
                   rosters.
                 </p>
@@ -266,7 +266,7 @@ export function AdminProfileClient({
                     className="pl-9"
                   />
                 </div>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   Administrator email identity is managed by your Google OAuth account.
                 </p>
               </div>
@@ -316,7 +316,7 @@ export function AdminProfileClient({
           <Card className="glass-surface">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
-                <UserCheck className="h-4 w-4 text-aurora-violet dark:text-aurora-cyan" />
+                <UserCheck className="h-4 w-4 text-aurora-text-violet dark:text-aurora-text-cyan" />
                 Assigned Roles
               </CardTitle>
               <CardDescription>
@@ -338,14 +338,14 @@ export function AdminProfileClient({
               {assignedDepartment ? (
                 <div className="rounded-lg border border-aurora-blue/25 bg-aurora-blue/5 p-3 text-xs">
                   <div className="flex items-center gap-1.5 font-medium text-foreground">
-                    <Building2 className="h-3.5 w-3.5 text-aurora-blue" aria-hidden="true" />
+                    <Building2 className="h-3.5 w-3.5 text-aurora-text-blue" aria-hidden="true" />
                     Assigned Department
                   </div>
                   <p className="mt-1 font-semibold text-foreground">
                     {assignedDepartment.code} — {assignedDepartment.name}
                   </p>
                   {isDepartmentScoped && (
-                    <p className="mt-1 text-[11px] text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       Your administrative access is scoped exclusively to this department.
                     </p>
                   )}
@@ -362,7 +362,7 @@ export function AdminProfileClient({
           <Card className="glass-surface">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
-                <KeyRound className="h-4 w-4 text-aurora-cyan" />
+                <KeyRound className="h-4 w-4 text-aurora-text-cyan" />
                 Permission Summary
               </CardTitle>
               <CardDescription>
@@ -374,13 +374,13 @@ export function AdminProfileClient({
             <CardContent>
               {isSuper || hasWildcard ? (
                 <div className="flex items-center gap-2 rounded-lg border border-aurora-violet/30 bg-aurora-violet/10 px-3 py-2.5 text-xs font-medium text-foreground">
-                  <ShieldCheck className="h-4 w-4 shrink-0 text-aurora-violet dark:text-aurora-cyan" />
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-aurora-text-violet dark:text-aurora-text-cyan" />
                   <span>Full Platform Access (*) — Super Admin</span>
                 </div>
               ) : sortedPermissions.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
                   {sortedPermissions.map((perm) => (
-                    <Badge key={perm} variant="outline" className="font-mono text-[11px]">
+                    <Badge key={perm} variant="outline" className="font-mono text-xs">
                       {perm}
                     </Badge>
                   ))}

@@ -1284,7 +1284,7 @@ export function StudentsManager({
                     <HighlightMatch text={s.registration_number} query={search} />
                   </div>
                   {(s.student_id || s.index_number) && (
-                    <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                       {s.student_id && (
                         <span>
                           ID: <HighlightMatch text={s.student_id} query={search} />
@@ -1325,7 +1325,7 @@ export function StudentsManager({
                     {s.email ? <HighlightMatch text={s.email} query={search} /> : "—"}
                   </div>
                   {(s.phone || s.whatsapp) && (
-                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
                       <HighlightMatch text={s.phone ?? s.whatsapp ?? ""} query={search} />
                     </div>
                   )}
@@ -1350,7 +1350,7 @@ export function StudentsManager({
                     )}
                   </div>
                   {s.school && (
-                    <div className="mt-0.5 truncate text-[11px] text-muted-foreground" title={s.school}>
+                    <div className="mt-0.5 truncate text-xs text-muted-foreground" title={s.school}>
                       <HighlightMatch text={s.school} query={search} />
                     </div>
                   )}
@@ -1464,7 +1464,7 @@ export function StudentsManager({
         <Card>
           <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-3">
             <CardTitle className="flex items-center gap-2 text-sm">
-              <FileSpreadsheet className="h-4 w-4 text-aurora-cyan" aria-hidden="true" />
+              <FileSpreadsheet className="h-4 w-4 text-aurora-text-cyan" aria-hidden="true" />
               Recent Import History
             </CardTitle>
             {canImportExport && (
@@ -1498,12 +1498,12 @@ export function StudentsManager({
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-medium text-foreground">{h.filename}</span>
                     {h.mapping_name && (
-                      <Badge variant="outline" className="text-[10px]">
+                      <Badge variant="outline" className="text-xs">
                         {h.mapping_name}
                       </Badge>
                     )}
                     {h.status && h.status !== "completed" && (
-                      <Badge variant="destructive" className="text-[10px] capitalize">
+                      <Badge variant="destructive" className="text-xs capitalize">
                         {h.status.replace(/_/g, " ")}
                       </Badge>
                     )}

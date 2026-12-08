@@ -125,7 +125,7 @@ export function ThemeToggle({ className, mode, resolveNextTheme }: ThemeTogglePr
               sideOffset={8}
               className="glass-elevated z-50 w-64 rounded-xl border p-1.5 shadow-elevated animate-in fade-in-0 zoom-in-95"
             >
-              <DropdownMenu.Label className="px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <DropdownMenu.Label className="px-2.5 py-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Theme Palette
               </DropdownMenu.Label>
               <DropdownMenu.Separator className="my-1 h-px bg-border/60" />
@@ -172,7 +172,7 @@ export function ThemeToggle({ className, mode, resolveNextTheme }: ThemeTogglePr
                       </span>
 
                       <span className="flex shrink-0 items-center gap-1.5">
-                        <span className="rounded bg-muted/80 px-1.5 py-0.5 text-[10px] capitalize text-muted-foreground">
+                        <span className="rounded bg-muted/80 px-1.5 py-0.5 text-xs capitalize text-muted-foreground">
                           {def.modeHint}
                         </span>
                         {selected && (

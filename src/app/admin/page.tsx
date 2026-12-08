@@ -75,7 +75,7 @@ export default async function AdminDashboardPage() {
       icon: Users,
       href: "/admin/students",
       subtitle: "Batch directory",
-      iconClass: "border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet",
+      iconClass: "border-aurora-violet/25 bg-aurora-violet/15 text-aurora-text-violet",
       glowClass: "hover:border-aurora-violet/45",
     },
     {
@@ -86,8 +86,8 @@ export default async function AdminDashboardPage() {
       subtitle: pendingCount > 0 ? "Needs review" : "Queue clear",
       iconClass:
         pendingCount > 0
-          ? "border-amber-500/25 bg-amber-500/15 text-amber-600 dark:text-amber-400"
-          : "border-emerald-500/25 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+          ? "border-amber-500/25 bg-amber-500/15 text-amber-700 dark:text-amber-300"
+          : "border-emerald-500/25 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
       glowClass:
         pendingCount > 0 ? "hover:border-amber-500/45" : "hover:border-emerald-500/45",
     },
@@ -97,7 +97,7 @@ export default async function AdminDashboardPage() {
       icon: Calendar,
       href: "/admin/events",
       subtitle: "Scheduled activities",
-      iconClass: "border-aurora-blue/25 bg-aurora-blue/15 text-aurora-blue",
+      iconClass: "border-aurora-blue/25 bg-aurora-blue/15 text-aurora-text-blue",
       glowClass: "hover:border-aurora-blue/45",
     },
     {
@@ -106,7 +106,7 @@ export default async function AdminDashboardPage() {
       icon: Inbox,
       href: "/admin/requests",
       subtitle: "Pending & in review",
-      iconClass: "border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan",
+      iconClass: "border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-text-cyan",
       glowClass: "hover:border-aurora-cyan/45",
     },
     {
@@ -130,7 +130,7 @@ export default async function AdminDashboardPage() {
         />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-[11px] font-medium text-aurora-violet dark:text-aurora-cyan">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-xs font-medium text-aurora-text-violet dark:text-aurora-text-cyan">
               <Sparkles className="h-3 w-3 shrink-0" />
               Command Center
             </div>
@@ -147,14 +147,14 @@ export default async function AdminDashboardPage() {
               href="/admin/calendar"
               className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-aurora-violet/40 hover:bg-accent/70 aurora-ring"
             >
-              <CalendarDays className="h-3.5 w-3.5 text-aurora-violet dark:text-aurora-cyan" />
+              <CalendarDays className="h-3.5 w-3.5 text-aurora-text-violet dark:text-aurora-text-cyan" />
               Coordination Calendar
             </Link>
             <Link
               href="/admin/verification"
               className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 bg-background/60 px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-aurora-blue/40 hover:bg-accent/70 aurora-ring"
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-aurora-blue" />
+              <ShieldCheck className="h-3.5 w-3.5 text-aurora-text-blue" />
               Verification Queue
             </Link>
           </div>
@@ -224,7 +224,7 @@ export default async function AdminDashboardPage() {
         <Card className="glass-surface min-w-0 rounded-xl">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aurora-violet/25 bg-aurora-violet/15 text-aurora-text-violet">
                 <Megaphone className="h-4 w-4" />
               </div>
               <div className="min-w-0">
@@ -288,7 +288,7 @@ export default async function AdminDashboardPage() {
         <Card className="glass-surface min-w-0 rounded-xl">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-text-cyan">
                 <History className="h-4 w-4" />
               </div>
               <div className="min-w-0">

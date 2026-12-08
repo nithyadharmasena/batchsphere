@@ -194,7 +194,7 @@ export function AnnouncementsManager({
       <Card>
         <CardHeader className="border-b border-border/60 pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-aurora-violet/25 bg-aurora-violet/15 text-aurora-text-violet">
               <Megaphone className="h-4 w-4" />
             </div>
             <CardTitle className="text-base">Publish Announcement</CardTitle>
@@ -352,7 +352,7 @@ export function AnnouncementsManager({
                       {item.is_pinned && (
                         <Pin
                           aria-label="Pinned announcement"
-                          className="h-3.5 w-3.5 shrink-0 text-aurora-violet dark:text-aurora-cyan"
+                          className="h-3.5 w-3.5 shrink-0 text-aurora-text-violet dark:text-aurora-text-cyan"
                         />
                       )}
                       <CardTitle className="text-base">{item.title}</CardTitle>

@@ -25,11 +25,11 @@ export function PortalEmptyState({
   return (
     <Card className="glass-surface aurora-fade-up rounded-xl border border-dashed border-border/80">
       <CardContent className="flex flex-col items-center justify-center px-6 py-12 text-center">
-        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-aurora-violet/25 bg-gradient-to-br from-aurora-violet/15 via-aurora-blue/10 to-aurora-cyan/15 text-aurora-violet dark:text-aurora-cyan shadow-sm">
+        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-aurora-violet/25 bg-gradient-to-br from-aurora-violet/15 via-aurora-blue/10 to-aurora-cyan/15 text-aurora-text-violet dark:text-aurora-text-cyan shadow-sm">
           <Icon className="h-5 w-5" aria-hidden="true" />
         </div>
         {badgeText && (
-          <Badge variant="outline" className="mb-2 text-[11px]">
+          <Badge variant="outline" className="mb-2 text-xs">
             {badgeText}
           </Badge>
         )}
@@ -94,7 +94,7 @@ export function PortalReadOnlyBanner({ section }: { section: string }) {
       role="status"
       className="flex items-start gap-2.5 rounded-lg border border-aurora-blue/30 bg-aurora-blue/10 px-4 py-2.5 text-xs text-foreground"
     >
-      <Info className="mt-0.5 h-4 w-4 shrink-0 text-aurora-blue" aria-hidden="true" />
+      <Info className="mt-0.5 h-4 w-4 shrink-0 text-aurora-text-blue" aria-hidden="true" />
       <span>
         <strong>Read-Only Mode:</strong> {section} is currently set to view-only by batch
         administrators. New submissions and edits are temporarily paused.
@@ -110,7 +110,7 @@ export function PortalAdminPreviewBanner({ status }: { status: string }) {
       className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-foreground"
     >
       <Info
-        className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+        className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
         aria-hidden="true"
       />
       <span>

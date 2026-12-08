@@ -77,7 +77,7 @@ export function NotificationsSender({
     <Card>
       <CardHeader className="border-b border-border/60 pb-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-text-cyan">
             <Bell className="h-4 w-4" />
           </div>
           <div>

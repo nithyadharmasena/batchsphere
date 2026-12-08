@@ -533,7 +533,7 @@ export function RepresentativesManager({
                       <Trash2 className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     </Button>
                   ) : (
-                    <Badge variant="outline" className="shrink-0 gap-1 text-[10px]">
+                    <Badge variant="outline" className="shrink-0 gap-1 text-xs">
                       <ShieldCheck className="h-3 w-3" aria-hidden="true" /> Protected
                     </Badge>
                   )}
@@ -575,11 +575,11 @@ export function RepresentativesManager({
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="text-sm font-semibold">{label}</span>
-                      <Badge variant={isCustom ? "default" : "outline"} className="text-[10px]">
+                      <Badge variant={isCustom ? "default" : "outline"} className="text-xs">
                         {isCustom ? "Custom" : "System"}
                       </Badge>
                       {typeof r.hierarchy_level === "number" && (
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-xs text-muted-foreground">
                           Tier {r.hierarchy_level}
                         </span>
                       )}
@@ -587,7 +587,7 @@ export function RepresentativesManager({
                     <p className="text-xs text-muted-foreground">
                       {r.description || "No description provided."}
                     </p>
-                    <p className="font-mono text-[11px] text-muted-foreground/80">
+                    <p className="font-mono text-xs text-muted-foreground/80">
                       slug: {r.slug} • {memberCount} assigned
                     </p>
                   </div>
@@ -627,7 +627,7 @@ export function RepresentativesManager({
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2 text-base">
               <Shield className="h-4 w-4 text-primary" aria-hidden="true" /> Role Permissions (Batch Owner Only)
-              <Badge variant="outline" className="text-[10px]">
+              <Badge variant="outline" className="text-xs">
                 Super Admin
               </Badge>
             </CardTitle>
@@ -660,7 +660,7 @@ export function RepresentativesManager({
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {moduleName}
                       </h3>
-                      <Badge variant="outline" className="text-[10px]">
+                      <Badge variant="outline" className="text-xs">
                         {enabledCount}/{modulePerms.length} enabled
                       </Badge>
                     </div>
@@ -778,7 +778,7 @@ export function RepresentativesManager({
                 <div className="max-h-56 space-y-3 overflow-y-auto rounded-lg border border-border/70 p-3">
                   {groupedPermissions.map(([moduleName, modulePerms]) => (
                     <div key={moduleName} className="space-y-1.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                         {moduleName}
                       </p>
                       <div className="grid gap-1.5 sm:grid-cols-2">

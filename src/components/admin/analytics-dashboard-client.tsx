@@ -422,7 +422,7 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
       subtitle: `${activeStudentsCount.toLocaleString()} active · ${departments.length} departments`,
       icon: Users,
       iconClass:
-        "border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet",
+        "border-aurora-violet/25 bg-aurora-violet/15 text-aurora-text-violet",
     },
     {
       label: "Verified Student Profiles",
@@ -433,7 +433,7 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
           : "No student profiles recorded yet",
       icon: ShieldCheck,
       iconClass:
-        "border-emerald-500/25 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
+        "border-emerald-500/25 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
     },
     {
       label: "Department Capacity Fill",
@@ -446,14 +446,14 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
           ? `${totalEnrolledAcrossDepts.toLocaleString()} / ${totalConfiguredCapacity.toLocaleString()} seats allocated`
           : "No department seat caps configured",
       icon: Building2,
-      iconClass: "border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan",
+      iconClass: "border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-text-cyan",
     },
     {
       label: "Batch Weighted Mean GPA",
       value: formattedGpa,
       subtitle: `${resultsSummary.published_count.toLocaleString()} published · ${resultsSummary.draft_count.toLocaleString()} draft results`,
       icon: Award,
-      iconClass: "border-aurora-blue/25 bg-aurora-blue/15 text-aurora-blue",
+      iconClass: "border-aurora-blue/25 bg-aurora-blue/15 text-aurora-text-blue",
     },
   ];
 
@@ -469,7 +469,7 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
         />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-[11px] font-medium text-aurora-violet dark:text-aurora-cyan">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-xs font-medium text-aurora-text-violet dark:text-aurora-text-cyan">
               <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
               Live Batch Intelligence
             </div>
@@ -483,7 +483,10 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="outline" className="gap-1.5 py-1 text-xs">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />
+              <CheckCircle2
+                className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-300"
+                aria-hidden="true"
+              />
               Live SQL Aggregation
             </Badge>
           </div>
@@ -580,13 +583,13 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
                           angle={angleDeptLabels ? -28 : 0}
                           textAnchor={angleDeptLabels ? "end" : "middle"}
                           height={angleDeptLabels ? 56 : 32}
-                          tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+                          tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
                           axisLine={{ stroke: "hsl(var(--border))" }}
                           tickLine={false}
                         />
                         <YAxis
                           allowDecimals={false}
-                          tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+                          tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
                           axisLine={false}
                           tickLine={false}
                         />
@@ -720,7 +723,7 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
                     <span className="text-2xl font-bold tracking-tight tabular-nums text-foreground">
                       {totalVerificationRecords.toLocaleString()}
                     </span>
-                    <span className="text-[11px] font-medium text-muted-foreground">
+                    <span className="text-xs font-medium text-muted-foreground">
                       Total Profiles
                     </span>
                   </div>
@@ -801,7 +804,7 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
                         <XAxis
                           type="number"
                           allowDecimals={false}
-                          tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+                          tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
                           axisLine={{ stroke: "hsl(var(--border))" }}
                           tickLine={false}
                         />
@@ -809,7 +812,7 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
                           type="category"
                           dataKey="label"
                           width={126}
-                          tick={{ fill: "hsl(var(--foreground))", fontSize: 11 }}
+                          tick={{ fill: "hsl(var(--foreground))", fontSize: 12 }}
                           axisLine={false}
                           tickLine={false}
                         />
@@ -914,13 +917,13 @@ export function AnalyticsDashboardClient({ summary }: AnalyticsDashboardClientPr
                         <XAxis
                           dataKey="label"
                           interval={0}
-                          tick={{ fill: "hsl(var(--foreground))", fontSize: 11 }}
+                          tick={{ fill: "hsl(var(--foreground))", fontSize: 12 }}
                           axisLine={{ stroke: "hsl(var(--border))" }}
                           tickLine={false}
                         />
                         <YAxis
                           allowDecimals={false}
-                          tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 11 }}
+                          tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
                           axisLine={false}
                           tickLine={false}
                         />

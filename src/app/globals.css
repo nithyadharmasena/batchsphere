@@ -22,6 +22,9 @@
     --accent-foreground: 224 44% 14%;
     --destructive: 0 78% 55%;
     --destructive-foreground: 0 0% 100%;
+    --destructive-text: 0 78% 43%;
+    --destructive-button: 0 78% 52%;
+    --destructive-button-hover: 0 78% 48%;
     --border: 220 22% 88%;
     --input: 220 22% 86%;
     --ring: 243 75% 59%;
@@ -31,6 +34,9 @@
     --aurora-violet: 258 84% 62%;
     --aurora-blue: 217 91% 56%;
     --aurora-cyan: 190 90% 42%;
+    --aurora-violet-text: 258 84% 58.1%;
+    --aurora-blue-text: 217 91% 45.8%;
+    --aurora-cyan-text: 190 90% 27.9%;
 
     /* Balanced Glass Surfaces */
     --glass-bg: 0 0% 100% / 0.78;
@@ -55,7 +61,7 @@
     --card-foreground: 210 48% 12%;
     --popover: 0 0% 100%;
     --popover-foreground: 210 48% 12%;
-    --primary: 199 89% 44%;
+    --primary: 199 89% 35%;
     --primary-foreground: 0 0% 100%;
     --secondary: 205 28% 93%;
     --secondary-foreground: 210 48% 14%;
@@ -69,6 +75,9 @@
     --aurora-violet: 204 86% 48%;
     --aurora-blue: 199 92% 45%;
     --aurora-cyan: 172 78% 36%;
+    --aurora-violet-text: 204 86% 35.2%;
+    --aurora-blue-text: 199 92% 31.7%;
+    --aurora-cyan-text: 172 78% 25.3%;
   }
 
   :root[data-theme="emerald-night"] {
@@ -78,7 +87,7 @@
     --card-foreground: 166 44% 11%;
     --popover: 0 0% 100%;
     --popover-foreground: 166 44% 11%;
-    --primary: 160 84% 35%;
+    --primary: 160 84% 26%;
     --primary-foreground: 0 0% 100%;
     --secondary: 160 22% 93%;
     --secondary-foreground: 166 44% 14%;
@@ -92,6 +101,9 @@
     --aurora-violet: 166 76% 36%;
     --aurora-blue: 176 74% 38%;
     --aurora-cyan: 158 72% 42%;
+    --aurora-violet-text: 166 76% 25.9%;
+    --aurora-blue-text: 176 74% 26%;
+    --aurora-cyan-text: 158 72% 27%;
   }
 
   :root[data-theme="royal-violet"] {
@@ -115,6 +127,9 @@
     --aurora-violet: 271 88% 60%;
     --aurora-blue: 250 82% 58%;
     --aurora-cyan: 330 78% 54%;
+    --aurora-violet-text: 271 88% 51.8%;
+    --aurora-blue-text: 250 82% 58%;
+    --aurora-cyan-text: 330 78% 41%;
   }
 
   :root[data-theme="arctic-light"] {
@@ -138,6 +153,9 @@
     --aurora-violet: 221 83% 50%;
     --aurora-blue: 199 89% 43%;
     --aurora-cyan: 192 91% 34%;
+    --aurora-violet-text: 221 83% 48.7%;
+    --aurora-blue-text: 199 89% 32.2%;
+    --aurora-cyan-text: 192 91% 28%;
     --glass-bg: 0 0% 100% / 0.88;
     --glass-bg-elevated: 0 0% 100% / 0.96;
     --glass-border: 214 30% 82% / 0.9;
@@ -170,6 +188,9 @@
     --aurora-violet: 220 10% 42%;
     --aurora-blue: 220 12% 32%;
     --aurora-cyan: 220 10% 52%;
+    --aurora-violet-text: 220 10% 40.3%;
+    --aurora-blue-text: 220 12% 32%;
+    --aurora-cyan-text: 220 10% 41.2%;
   }
 
   :root[data-theme="sunset-glow"] {
@@ -179,7 +200,7 @@
     --card-foreground: 24 38% 12%;
     --popover: 0 0% 100%;
     --popover-foreground: 24 38% 12%;
-    --primary: 24 90% 48%;
+    --primary: 24 90% 38%;
     --primary-foreground: 0 0% 100%;
     --secondary: 24 28% 93%;
     --secondary-foreground: 24 38% 15%;
@@ -193,6 +214,9 @@
     --aurora-violet: 24 92% 52%;
     --aurora-blue: 12 86% 54%;
     --aurora-cyan: 348 80% 54%;
+    --aurora-violet-text: 24 92% 35.3%;
+    --aurora-blue-text: 12 86% 39.9%;
+    --aurora-cyan-text: 348 80% 42.6%;
   }
 
   .dark,
@@ -205,7 +229,7 @@
     --popover: 224 42% 10%;
     --popover-foreground: 214 32% 96%;
     --primary: 250 86% 68%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 225 40% 4%;
     --secondary: 223 32% 15%;
     --secondary-foreground: 214 32% 95%;
     --muted: 223 32% 14%;
@@ -214,6 +238,9 @@
     --accent-foreground: 214 32% 96%;
     --destructive: 0 72% 54%;
     --destructive-foreground: 0 0% 98%;
+    --destructive-text: 0 78% 66%;
+    --destructive-button: 0 72% 51%;
+    --destructive-button-hover: 0 72% 46%;
     --border: 222 28% 18%;
     --input: 222 28% 19%;
     --ring: 196 92% 54%;
@@ -222,6 +249,9 @@
     --aurora-violet: 258 90% 68%;
     --aurora-blue: 217 92% 62%;
     --aurora-cyan: 188 92% 52%;
+    --aurora-violet-text: 258 90% 69.5%;
+    --aurora-blue-text: 217 92% 62%;
+    --aurora-cyan-text: 188 92% 52%;
 
     /* Balanced Glass Surfaces */
     --glass-bg: 224 42% 10% / 0.72;
@@ -247,7 +277,7 @@
     --popover: 209 58% 13%;
     --popover-foreground: 204 40% 96%;
     --primary: 199 89% 48%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 225 40% 4%;
     --secondary: 209 46% 17%;
     --secondary-foreground: 204 38% 95%;
     --muted: 209 44% 16%;
@@ -260,6 +290,9 @@
     --aurora-violet: 204 88% 58%;
     --aurora-blue: 199 92% 54%;
     --aurora-cyan: 172 68% 50%;
+    --aurora-violet-text: 204 88% 58%;
+    --aurora-blue-text: 199 92% 54%;
+    --aurora-cyan-text: 172 68% 50%;
     --glass-bg: 209 61% 11% / 0.74;
     --glass-bg-elevated: 209 58% 14% / 0.86;
     --glass-border: 200 45% 88% / 0.11;
@@ -273,7 +306,7 @@
     --popover: 166 48% 10%;
     --popover-foreground: 156 32% 96%;
     --primary: 160 84% 40%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 225 40% 4%;
     --secondary: 166 38% 15%;
     --secondary-foreground: 156 30% 95%;
     --muted: 166 36% 14%;
@@ -286,6 +319,9 @@
     --aurora-violet: 168 78% 44%;
     --aurora-blue: 178 72% 45%;
     --aurora-cyan: 156 76% 52%;
+    --aurora-violet-text: 168 78% 44%;
+    --aurora-blue-text: 178 72% 45%;
+    --aurora-cyan-text: 156 76% 52%;
     --glass-bg: 166 51% 9% / 0.74;
     --glass-bg-elevated: 166 48% 12% / 0.86;
     --glass-border: 156 40% 88% / 0.1;
@@ -299,7 +335,7 @@
     --popover: 261 44% 14%;
     --popover-foreground: 268 32% 96%;
     --primary: 271 91% 65%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 225 40% 4%;
     --secondary: 262 35% 18%;
     --secondary-foreground: 268 30% 95%;
     --muted: 262 34% 17%;
@@ -312,6 +348,9 @@
     --aurora-violet: 271 91% 66%;
     --aurora-blue: 252 84% 64%;
     --aurora-cyan: 330 82% 60%;
+    --aurora-violet-text: 271 91% 67.2%;
+    --aurora-blue-text: 252 84% 69.3%;
+    --aurora-cyan-text: 330 82% 60%;
     --glass-bg: 261 45% 12% / 0.74;
     --glass-bg-elevated: 261 44% 15% / 0.86;
     --glass-border: 270 40% 90% / 0.11;
@@ -325,7 +364,7 @@
     --popover: 218 34% 13%;
     --popover-foreground: 210 36% 96%;
     --primary: 217 91% 60%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 225 40% 4%;
     --secondary: 218 28% 17%;
     --secondary-foreground: 210 34% 95%;
     --muted: 218 28% 16%;
@@ -338,6 +377,9 @@
     --aurora-violet: 221 86% 64%;
     --aurora-blue: 199 90% 56%;
     --aurora-cyan: 192 90% 48%;
+    --aurora-violet-text: 221 86% 64.6%;
+    --aurora-blue-text: 199 90% 56%;
+    --aurora-cyan-text: 192 90% 48%;
     --glass-bg: 218 34% 12% / 0.76;
     --glass-bg-elevated: 218 34% 15% / 0.88;
     --glass-border: 210 36% 90% / 0.11;
@@ -364,6 +406,9 @@
     --aurora-violet: 220 8% 66%;
     --aurora-blue: 220 10% 56%;
     --aurora-cyan: 240 6% 84%;
+    --aurora-violet-text: 220 8% 66%;
+    --aurora-blue-text: 220 10% 56.3%;
+    --aurora-cyan-text: 240 6% 84%;
     --glass-bg: 220 10% 11% / 0.78;
     --glass-bg-elevated: 220 10% 14% / 0.88;
     --glass-border: 220 12% 90% / 0.1;
@@ -377,7 +422,7 @@
     --popover: 332 30% 13%;
     --popover-foreground: 24 30% 96%;
     --primary: 25 95% 53%;
-    --primary-foreground: 0 0% 100%;
+    --primary-foreground: 225 40% 4%;
     --secondary: 332 24% 17%;
     --secondary-foreground: 24 28% 95%;
     --muted: 332 24% 16%;
@@ -390,6 +435,9 @@
     --aurora-violet: 25 95% 56%;
     --aurora-blue: 12 88% 58%;
     --aurora-cyan: 350 89% 60%;
+    --aurora-violet-text: 25 95% 56%;
+    --aurora-blue-text: 12 88% 58%;
+    --aurora-cyan-text: 350 89% 65%;
     --glass-bg: 332 30% 12% / 0.74;
     --glass-bg-elevated: 332 30% 15% / 0.86;
     --glass-border: 24 35% 90% / 0.11;
@@ -397,12 +445,38 @@
 }
 
 @layer base {
+  :root {
+    --placeholder-foreground: var(--muted-foreground);
+    --type-page-title: 1.5rem;
+    --type-page-title-lg: 1.875rem;
+    --type-section-title: 1.125rem;
+    --type-card-title: 1rem;
+    --type-body: 1rem;
+    --type-data: 0.875rem;
+    --type-secondary: 0.875rem;
+    --type-label: 0.8125rem;
+    --line-page-title: 1.25;
+    --line-page-title-lg: 1.2;
+    --line-section-title: 1.4;
+    --line-card-title: 1.4;
+    --line-body: 1.6;
+    --line-data: 1.45;
+    --line-secondary: 1.5;
+    --line-label: 1.4;
+  }
+
   * {
     @apply border-border;
   }
 
+  label {
+    @apply text-form-label font-medium text-foreground;
+  }
+
   body {
     @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary;
+    font-size: var(--type-body);
+    line-height: var(--line-body);
     background-image: var(--aurora-mesh);
     background-attachment: fixed;
     overflow-x: clip;
@@ -422,6 +496,28 @@
   [data-protected-content="true"] [data-allow-copy="true"] * {
     -webkit-user-select: text;
     user-select: text;
+  }
+}
+
+@layer components {
+  .type-section-title {
+    @apply text-section-title font-semibold tracking-tight text-foreground;
+  }
+
+  .type-card-title {
+    @apply text-card-title font-semibold text-foreground;
+  }
+
+  .type-body-copy {
+    @apply text-body-copy text-foreground;
+  }
+
+  .type-secondary-copy {
+    @apply text-secondary-copy text-muted-foreground;
+  }
+
+  .type-table-copy {
+    @apply text-data-copy text-foreground tabular-nums;
   }
 }
 
