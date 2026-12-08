@@ -60,6 +60,11 @@ function pruneExpiredBuckets(now: number): void {
  * Bounds length and strips unsafe characters to keep rate-limit keys clean.
  */
 export function getClientIp(request: Request): string {
+  const proxyHeadersTrusted =
+    process.env.TRUST_PROXY_HEADERS === "true" ||
+    process.env.NODE_ENV !== "production";
+  if (!proxyHeadersTrusted) return "unknown";
+
   const forwardedFor = request.headers.get("x-forwarded-for");
   if (forwardedFor) {
     const firstIp = forwardedFor.split(",")[0]?.trim();

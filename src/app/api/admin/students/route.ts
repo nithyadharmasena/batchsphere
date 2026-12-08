@@ -517,9 +517,25 @@ export async function GET(request: Request) {
     return mapStudentDbError("read", error);
   }
 
+  const canViewSensitiveStudentData =
+    hasPermission(ctx, "*") ||
+    hasPermission(ctx, "students.edit") ||
+    hasPermission(ctx, "students.verify");
+
+  const visibleStudents = (data ?? []).map((student) => {
+    if (canViewSensitiveStudentData) {
+      return student;
+    }
+    const { nic_normalized: _nic, date_of_birth: _dob, ...safeStudent } = student as Record<
+      string,
+      unknown
+    >;
+    return safeStudent;
+  });
+
   return NextResponse.json(
     {
-      students: data ?? [],
+      students: visibleStudents,
       pagination: { page, limit, total: count ?? 0 },
     },
     { headers: { "Cache-Control": "no-store" } }

@@ -581,6 +581,23 @@ export async function POST(request: Request) {
           if (!Number.isFinite(score) || score < 1 || score > 5) {
             return noStoreJson({ error: "Rating answers must be between 1 and 5." }, 400);
           }
+        } else if (question.question_type === "single_choice") {
+          if (
+            typeof entry.answer !== "string" ||
+            !Array.isArray(question.options) ||
+            !question.options.includes(entry.answer)
+          ) {
+            return noStoreJson({ error: "Invalid answer for this survey question." }, 400);
+          }
+        } else if (question.question_type === "multiple_choice") {
+          if (
+            !Array.isArray(entry.answer) ||
+            entry.answer.length === 0 ||
+            !Array.isArray(question.options) ||
+            entry.answer.some((answer) => !question.options.includes(answer))
+          ) {
+            return noStoreJson({ error: "Invalid answer for this survey question." }, 400);
+          }
         }
       }
 

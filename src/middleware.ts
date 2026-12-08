@@ -19,14 +19,6 @@ const STUDENT_SESSION_COOKIE_NAME = "bs_student_session";
 function getAllowedOrigins(request: NextRequest): Set<string> {
   const allowed = new Set<string>([request.nextUrl.origin]);
 
-  const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-  const forwardedProto =
-    request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ||
-    request.nextUrl.protocol.replace(/:$/, "");
-  if (forwardedHost && (forwardedProto === "http" || forwardedProto === "https")) {
-    allowed.add(`${forwardedProto}://${forwardedHost}`);
-  }
-
   const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
   if (configuredSiteUrl) {
     try {
