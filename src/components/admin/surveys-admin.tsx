@@ -292,7 +292,6 @@ export function SurveysAdminManager({
         return toast.error(qErr.message);
       }
 
-      toast.success(status === "active" ? "Survey created and published" : "Survey created");
       triggerSuccessFeedback({
         title: status === "active" ? "Survey Published" : "Survey Created",
         description: trimmedTitle,
@@ -431,7 +430,6 @@ export function SurveysAdminManager({
         }
       }
 
-      toast.success("Survey updated");
       triggerSuccessFeedback({
         title: "Survey Updated",
         description: trimmedTitle,
@@ -462,7 +460,6 @@ export function SurveysAdminManager({
         toast.error(error.message);
         return;
       }
-      toast.success("Survey settings updated");
       triggerSuccessFeedback({
         title: "Survey Updated",
         description: "Survey status and audience settings saved.",

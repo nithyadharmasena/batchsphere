@@ -415,7 +415,6 @@ export function CoordinationCalendarClient({
       }
 
       const actionTitle = editingEventId ? "Event Updated" : "Event Scheduled";
-      toast.success(editingEventId ? "Calendar event updated" : "Calendar event created");
       triggerSuccessFeedback({
         title: actionTitle,
         description: basePayload.title,
@@ -481,7 +480,6 @@ export function CoordinationCalendarClient({
 
       setNotifiedKeys((prev) => new Set(prev).add(dedupeKey));
       const msg = `Reminder sent to ${rows.length} representative${rows.length === 1 ? "" : "s"}`;
-      toast.success(msg);
       triggerSuccessFeedback({
         title: "Reminder Sent",
         description: msg,

@@ -1676,7 +1676,8 @@ test("11 & 12. SuccessFeedback deduplication, RootLayout mount, res.ok wiring, a
   const feedbackSrc = readRepoFile("src/components/ui/success-feedback.tsx");
   assert.match(feedbackSrc, /role="status"/);
   assert.match(feedbackSrc, /aria-live="polite"/);
-  assert.match(feedbackSrc, /event\.key === "Escape"/);
+  assert.match(feedbackSrc, /<Dialog/);
+  assert.match(feedbackSrc, /onOpenChange=\{\(open\)/);
   assert.match(feedbackSrc, /prefers-reduced-motion: reduce/);
 
   // Behavioral test of triggerSuccessFeedback 600ms deduplication
@@ -1701,12 +1702,20 @@ test("11 & 12. SuccessFeedback deduplication, RootLayout mount, res.ok wiring, a
     sfMod.triggerSuccessFeedback({ title: "Saved", description: "Record updated" }); // deduped within 600ms
     sfMod.triggerSuccessFeedback({ title: "   " }); // ignored empty title
     sfMod.triggerSuccessFeedback({ title: "Deleted", description: "Record removed" });
-    assert.equal(events.length, 2);
+    sfMod.triggerDeclineFeedback({
+      title: "Verification Declined",
+      description: "The student verification request was rejected.",
+    });
+    assert.equal(events.length, 3);
     assert.equal(events[0].detail.title, "Saved");
     assert.equal(events[1].detail.title, "Deleted");
+    assert.equal(events[2].detail.variant, "decline");
+    assert.equal(events[2].detail.title, "Verification Declined");
   } finally {
     globalThis.window = origWindow;
   }
+  assert.match(feedbackSrc, /<DialogContent/);
+  assert.match(feedbackSrc, /activeFeedback\.variant === "decline"/);
 
   const layoutSrc = readRepoFile("src/app/layout.tsx");
   assert.match(layoutSrc, /<SuccessFeedbackProvider \/>/);
@@ -1720,6 +1729,7 @@ test("11 & 12. SuccessFeedback deduplication, RootLayout mount, res.ok wiring, a
   const globalsCss = readRepoFile("src/app/globals.css");
   assert.match(globalsCss, /@keyframes aurora-entrance-logo/);
   assert.match(globalsCss, /@keyframes aurora-entrance-card/);
+  assert.match(globalsCss, /@keyframes aurora-feedback-particle/);
   assert.match(globalsCss, /@media \(prefers-reduced-motion:\s*reduce\)/);
 
   // Admin managers trigger feedback after res.ok
@@ -1727,15 +1737,177 @@ test("11 & 12. SuccessFeedback deduplication, RootLayout mount, res.ok wiring, a
     "src/components/admin/students-manager.tsx",
     "src/components/admin/representatives-manager.tsx",
     "src/components/admin/academics-manager.tsx",
+    "src/components/admin/announcements-manager.tsx",
     "src/components/admin/settings-manager.tsx",
     "src/components/admin/coordination-calendar.tsx",
+    "src/components/admin/events-admin.tsx",
     "src/components/admin/csv-import-wizard.tsx",
     "src/components/admin/admin-profile-client.tsx",
+    "src/components/admin/requests-admin.tsx",
+    "src/components/admin/dept-selection-manager.tsx",
+    "src/components/admin/tasks-admin.tsx",
+    "src/components/admin/surveys-admin.tsx",
+    "src/components/admin/verification-queue.tsx",
   ];
   for (const file of managersWithFeedback) {
     const src = readRepoFile(file);
     assert.match(src, /triggerSuccessFeedback\(/, `${file} must call triggerSuccessFeedback`);
   }
+});
+
+test("Feedback focus restoration handles surviving triggers and removed controls", () => {
+  const originalDocument = globalThis.document;
+  const originalHTMLElement = globalThis.HTMLElement;
+  const originalWindow = globalThis.window;
+  const originalCustomEvent = globalThis.CustomEvent;
+  const feedbackModule = loadTsModule("src/components/ui/success-feedback.tsx", {
+    react: nodeRequire("react"),
+    "@/lib/utils": { cn: (...args) => args.filter(Boolean).join(" ") },
+    "@/components/ui/dialog": {
+      Dialog: () => null,
+      DialogContent: () => null,
+      DialogDescription: () => null,
+      DialogTitle: () => null,
+    },
+  });
+
+  const makeTarget = ({ connected = true, disabled = false, tabIndex = 0 } = {}) => {
+    const attributes = new Map();
+    const listeners = new Map();
+    return {
+      isConnected: connected,
+      disabled,
+      tabIndex,
+      matches(selector) {
+        return selector === ":disabled" && this.disabled;
+      },
+      hasAttribute(name) {
+        return attributes.has(name);
+      },
+      getAttribute(name) {
+        return attributes.get(name) ?? null;
+      },
+      setAttribute(name, value) {
+        attributes.set(name, value);
+      },
+      removeAttribute(name) {
+        attributes.delete(name);
+      },
+      addEventListener(name, listener) {
+        listeners.set(name, listener);
+      },
+      focus() {
+        if (this.isConnected && !this.disabled) {
+          globalThis.document.activeElement = this;
+        }
+      },
+      blur() {
+        listeners.get("blur")?.();
+      },
+    };
+  };
+
+  try {
+    const trigger = makeTarget();
+    const fallback = makeTarget({ tabIndex: -1 });
+    globalThis.document = {
+      activeElement: null,
+      body: makeTarget({ tabIndex: -1 }),
+    };
+
+    feedbackModule.restoreFeedbackFocus({ target: trigger, fallback });
+    assert.equal(globalThis.document.activeElement, trigger);
+
+    const removedTrigger = makeTarget({ connected: false });
+    feedbackModule.restoreFeedbackFocus({ target: removedTrigger, fallback });
+    assert.equal(globalThis.document.activeElement, fallback);
+    assert.equal(fallback.getAttribute("tabindex"), "-1");
+    fallback.blur();
+    assert.equal(fallback.hasAttribute("tabindex"), false);
+
+    const disabledTrigger = makeTarget({ disabled: true });
+    feedbackModule.restoreFeedbackFocus({ target: disabledTrigger, fallback });
+    assert.equal(globalThis.document.activeElement, fallback);
+
+    class MockHTMLElement {}
+    const activeElement = new MockHTMLElement();
+    const focusFallback = new MockHTMLElement();
+    const events = [];
+    globalThis.HTMLElement = MockHTMLElement;
+    globalThis.document = {
+      activeElement,
+      body: new MockHTMLElement(),
+      querySelector: () => focusFallback,
+    };
+    globalThis.window = {
+      dispatchEvent: (event) => events.push(event),
+    };
+    globalThis.CustomEvent = class MockCustomEvent {
+      constructor(type, init) {
+        this.type = type;
+        this.detail = init?.detail;
+      }
+    };
+
+    feedbackModule.triggerSuccessFeedback({ title: "Focus capture" });
+    assert.equal(events[0].detail.focusContext.target, activeElement);
+    assert.equal(events[0].detail.focusContext.fallback, focusFallback);
+  } finally {
+    globalThis.document = originalDocument;
+    globalThis.HTMLElement = originalHTMLElement;
+    globalThis.window = originalWindow;
+    globalThis.CustomEvent = originalCustomEvent;
+  }
+});
+
+test("Manual close and Escape use Radix focus restoration; auto-dismiss reaches the same close callback", () => {
+  const feedbackSrc = readRepoFile("src/components/ui/success-feedback.tsx");
+  const dialogSrc = readRepoFile("src/components/ui/dialog.tsx");
+
+  assert.match(feedbackSrc, /onOpenChange=\{\(open\) => \{\s*if \(!open\) dismiss\(\);/);
+  assert.match(feedbackSrc, /onCloseAutoFocus=\{\(\) => \{\s*if \(!isLeaving \|\| activeFeedbackIdRef\.current !== activeFeedback\.id\) return;\s*restoreFeedbackFocus/);
+  assert.match(dialogSrc, /<DialogPrimitive\.Close/);
+  assert.match(dialogSrc, /<DialogPrimitive\.Content/);
+  assert.match(feedbackSrc, /window\.setTimeout\(\(\) => \{\s*setIsLeaving\(true\);/);
+  assert.match(feedbackSrc, /setActiveFeedback\(null\);/);
+});
+
+test("Consumers using global feedback do not also emit duplicate toasts for the same action", () => {
+  const consumers = [
+    "src/components/admin/announcements-manager.tsx",
+    "src/components/admin/coordination-calendar.tsx",
+    "src/components/admin/csv-import-wizard.tsx",
+    "src/components/admin/events-admin.tsx",
+    "src/components/admin/representatives-manager.tsx",
+    "src/components/admin/requests-admin.tsx",
+    "src/components/admin/settings-manager.tsx",
+    "src/components/admin/students-manager.tsx",
+    "src/components/admin/surveys-admin.tsx",
+    "src/components/admin/tasks-admin.tsx",
+  ];
+
+  for (const file of consumers) {
+    const src = readRepoFile(file);
+    assert.equal(
+      /toast\.success\([\s\S]{0,180}?\);\s*triggerSuccessFeedback\(/.test(src),
+      false,
+      `${file} has a success toast duplicating global feedback`
+    );
+    assert.equal(
+      /toast\.error\([\s\S]{0,180}?\);\s*triggerFailureFeedback\(/.test(src),
+      false,
+      `${file} has an error toast duplicating global feedback`
+    );
+  }
+
+  const csvImportSrc = readRepoFile("src/components/admin/csv-import-wizard.tsx");
+  assert.match(csvImportSrc, /toast\.info\("Import completed with 0 records modified\."\)/);
+  assert.match(csvImportSrc, /toast\.success\(`Saved mapping preset/);
+  assert.match(csvImportSrc, /toast\.success\(`Created custom field/);
+  assert.match(
+    readRepoFile("src/components/admin/settings-manager.tsx"),
+    /toast\.info\("Unsaved changes discarded\."\)/
+  );
 });
 
 // ============================================================================

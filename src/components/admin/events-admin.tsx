@@ -124,9 +124,6 @@ export function EventsAdminManager({
         toast.error(body.error ?? "Failed to schedule event");
         return;
       }
-      toast.success(
-        visibilityStatus === "published" ? "Event scheduled" : "Event saved"
-      );
       triggerSuccessFeedback({
         title: visibilityStatus === "published" ? "Event Scheduled" : "Event Saved",
         description: title.trim(),
@@ -167,7 +164,6 @@ export function EventsAdminManager({
         toast.error(body.error ?? "Failed to update event");
         return;
       }
-      toast.success("Event visibility updated");
       triggerSuccessFeedback({
         title: "Event Updated",
         description: "Visibility and targeting settings saved.",

@@ -113,9 +113,6 @@ export function AnnouncementsManager({
         toast.error(body.error ?? "Failed to publish announcement");
         return;
       }
-      toast.success(
-        visibilityStatus === "published" ? "Announcement published" : "Announcement saved"
-      );
       triggerSuccessFeedback({
         title: visibilityStatus === "published" ? "Announcement Published" : "Announcement Saved",
         description: title.trim(),
@@ -154,7 +151,6 @@ export function AnnouncementsManager({
         toast.error(body.error ?? "Failed to update announcement");
         return;
       }
-      toast.success("Announcement visibility updated");
       triggerSuccessFeedback({
         title: "Announcement Updated",
         description: "Visibility and targeting settings saved.",
@@ -181,7 +177,6 @@ export function AnnouncementsManager({
         toast.error(body.error ?? "Failed to delete announcement");
         return;
       }
-      toast.success("Announcement removed");
       triggerSuccessFeedback({
         title: "Announcement Removed",
         description: "The announcement was deleted.",

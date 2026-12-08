@@ -46,7 +46,6 @@ export function RequestsAdminManager({
         return;
       }
       const statusLabel = status.replace(/_/g, " ");
-      toast.success(`Request marked as ${statusLabel}`);
       triggerSuccessFeedback({
         title: "Request Updated",
         description: `Student request marked as ${statusLabel}.`,

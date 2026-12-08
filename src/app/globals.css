@@ -482,6 +482,40 @@
     animation: aurora-checkmark-draw 340ms cubic-bezier(0.22, 1, 0.36, 1) 340ms forwards;
   }
 
+  .aurora-feedback-particle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 4px;
+    height: 4px;
+    border-radius: 9999px;
+    animation: aurora-feedback-particle 850ms cubic-bezier(0.22, 1, 0.36, 1) 180ms both;
+  }
+
+  .aurora-feedback-particle-1 {
+    --feedback-x: -25px;
+    --feedback-y: -21px;
+    background: hsl(var(--aurora-violet));
+  }
+
+  .aurora-feedback-particle-2 {
+    --feedback-x: 25px;
+    --feedback-y: -19px;
+    background: hsl(var(--aurora-cyan));
+  }
+
+  .aurora-feedback-particle-3 {
+    --feedback-x: -23px;
+    --feedback-y: 23px;
+    background: hsl(var(--aurora-blue));
+  }
+
+  .aurora-feedback-particle-4 {
+    --feedback-x: 24px;
+    --feedback-y: 22px;
+    background: hsl(var(--aurora-cyan));
+  }
+
   .aurora-shimmer {
     background-size: 200% 100%;
     animation: aurora-shimmer 1.6s ease-in-out infinite;
@@ -587,6 +621,20 @@
 @keyframes aurora-checkmark-draw {
   to {
     stroke-dashoffset: 0;
+  }
+}
+
+@keyframes aurora-feedback-particle {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5);
+  }
+  25% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--feedback-x), var(--feedback-y)) scale(0);
   }
 }
 

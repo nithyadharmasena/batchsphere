@@ -105,7 +105,6 @@ export function TasksAdminManager({
         toast.error(body.error ?? "Failed to create task");
         return;
       }
-      toast.success(visibilityStatus === "published" ? "Task created" : "Task saved");
       triggerSuccessFeedback({
         title: visibilityStatus === "published" ? "Task Created" : "Task Saved",
         description: title.trim(),
@@ -145,7 +144,6 @@ export function TasksAdminManager({
         toast.error(body.error ?? "Failed to update task");
         return;
       }
-      toast.success("Task visibility updated");
       triggerSuccessFeedback({
         title: "Task Updated",
         description: "Visibility and targeting settings saved.",

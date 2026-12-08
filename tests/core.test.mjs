@@ -280,6 +280,10 @@ test("POST /api/admin/verification/[studentId] enforces students.verify, allowli
   assert.match(queueSrc, /Verify All/);
   assert.match(queueSrc, /Reject All/);
   assert.match(queueSrc, /Select all pending requests on this page/);
+  assert.match(queueSrc, /triggerSuccessFeedback/);
+  assert.match(queueSrc, /triggerDeclineFeedback/);
+  assert.match(queueSrc, /triggerFailureFeedback/);
+  assert.match(queueSrc, /getVerificationErrorMessage/);
   assert.match(queueSrc, /aria-sort=/);
   assert.match(queueSrc, /mode:\s*"selected"/);
   assert.match(queueSrc, /setSelectedIds\(new Set\(\)\)/);

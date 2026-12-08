@@ -1,10 +1,15 @@
 "use client";
 
 import * as React from "react";
-import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 
-export type FeedbackVariant = "success" | "error";
+export type FeedbackVariant = "success" | "error" | "decline";
 
 export interface SuccessFeedbackPayload {
   title: string;
@@ -19,7 +24,7 @@ export interface FailureFeedbackPayload {
 }
 
 export interface GlobalFeedbackPayload {
-  variant: "success" | "error" | "failure";
+  variant: "success" | "error" | "failure" | "decline";
   title: string;
   description?: string;
   durationMs?: number;
@@ -31,6 +36,12 @@ interface InternalGlobalFeedbackEvent {
   title: string;
   description?: string;
   durationMs?: number;
+  focusContext: FeedbackFocusContext | null;
+}
+
+interface FeedbackFocusContext {
+  target: HTMLElement | null;
+  fallback: HTMLElement | null;
 }
 
 const DEFAULT_SUCCESS_DURATION_MS = 2200;
@@ -43,13 +54,69 @@ let lastTriggeredKey = "";
 let lastTriggeredAt = 0;
 let sequenceCounter = 0;
 
-function normalizeVariant(variant?: "success" | "error" | "failure"): FeedbackVariant {
+function normalizeVariant(
+  variant?: "success" | "error" | "failure" | "decline"
+): FeedbackVariant {
+  if (variant === "decline") return "decline";
   return variant === "error" || variant === "failure" ? "error" : "success";
 }
 
+function captureFeedbackFocus(): FeedbackFocusContext | null {
+  if (typeof document === "undefined") return null;
+
+  const activeElement = document.activeElement;
+  return {
+    target:
+      activeElement instanceof HTMLElement && activeElement !== document.body
+        ? activeElement
+        : null,
+    fallback: document.querySelector<HTMLElement>("main") ?? document.body,
+  };
+}
+
+export function restoreFeedbackFocus(context: FeedbackFocusContext | null): void {
+  if (typeof document === "undefined") return;
+
+  const candidates = [context?.target, context?.fallback, document.body];
+  const visited = new Set<HTMLElement>();
+
+  for (const candidate of candidates) {
+    if (
+      !candidate ||
+      visited.has(candidate) ||
+      !candidate.isConnected ||
+      candidate.matches(":disabled")
+    ) {
+      continue;
+    }
+    visited.add(candidate);
+
+    const addedTabIndex = candidate.tabIndex < 0 && !candidate.hasAttribute("tabindex");
+    if (addedTabIndex) candidate.setAttribute("tabindex", "-1");
+
+    candidate.focus({ preventScroll: true });
+    if (document.activeElement === candidate) {
+      if (addedTabIndex) {
+        candidate.addEventListener(
+          "blur",
+          () => {
+            if (candidate.getAttribute("tabindex") === "-1") {
+              candidate.removeAttribute("tabindex");
+            }
+          },
+          { once: true }
+        );
+      }
+      return;
+    }
+
+    if (addedTabIndex) candidate.removeAttribute("tabindex");
+  }
+}
+
 /**
- * Triggers the unified centered Midnight Aurora feedback overlay ("success" or "error")
- * from any client component. Deduplicates identical variant + title + description within 600ms.
+ * Triggers the unified centered Midnight Aurora feedback dialog.
+ * Deduplicates identical variant + title + description within 600ms.
  */
 export function triggerGlobalFeedback(payload: GlobalFeedbackPayload): void {
   if (typeof window === "undefined") return;
@@ -76,6 +143,7 @@ export function triggerGlobalFeedback(payload: GlobalFeedbackPayload): void {
     title,
     description,
     durationMs: payload.durationMs,
+    focusContext: captureFeedbackFocus(),
   };
 
   if (subscribers.size > 0) {
@@ -116,10 +184,21 @@ export function triggerFailureFeedback(payload: FailureFeedbackPayload): void {
   });
 }
 
+export function triggerDeclineFeedback(payload: FailureFeedbackPayload): void {
+  triggerGlobalFeedback({
+    variant: "decline",
+    title: payload.title,
+    description: payload.description,
+    durationMs: payload.durationMs,
+  });
+}
+
 export function SuccessFeedbackProvider() {
   const [activeFeedback, setActiveFeedback] =
     React.useState<InternalGlobalFeedbackEvent | null>(null);
   const [isLeaving, setIsLeaving] = React.useState(false);
+  const returnFocusContextRef = React.useRef<FeedbackFocusContext | null>(null);
+  const activeFeedbackIdRef = React.useRef<number | null>(null);
 
   const dismiss = React.useCallback(() => {
     setIsLeaving(true);
@@ -127,6 +206,10 @@ export function SuccessFeedbackProvider() {
 
   React.useEffect(() => {
     const handlePayload = (payload: InternalGlobalFeedbackEvent) => {
+      if (activeFeedbackIdRef.current === null) {
+        returnFocusContextRef.current = payload.focusContext;
+      }
+      activeFeedbackIdRef.current = payload.id;
       setIsLeaving(false);
       setActiveFeedback({
         ...payload,
@@ -156,7 +239,9 @@ export function SuccessFeedbackProvider() {
     const defaultDuration =
       activeFeedback.variant === "error"
         ? DEFAULT_ERROR_DURATION_MS
-        : DEFAULT_SUCCESS_DURATION_MS;
+        : activeFeedback.variant === "decline"
+          ? 2800
+          : DEFAULT_SUCCESS_DURATION_MS;
     const duration = Math.max(800, activeFeedback.durationMs ?? defaultDuration);
     const hideTimer = window.setTimeout(() => {
       setIsLeaving(true);
@@ -187,21 +272,6 @@ export function SuccessFeedbackProvider() {
     };
   }, [activeFeedback, isLeaving]);
 
-  React.useEffect(() => {
-    if (!activeFeedback) return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        dismiss();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [activeFeedback, dismiss]);
-
   if (!activeFeedback) {
     return (
       <div
@@ -213,26 +283,27 @@ export function SuccessFeedbackProvider() {
     );
   }
 
-  const isError = activeFeedback.variant === "error";
+  const isNegative = activeFeedback.variant !== "success";
 
   return (
-    <div
-      role={isError ? "alert" : "status"}
-      aria-live={isError ? "assertive" : "polite"}
-      aria-atomic="true"
-      data-feedback-variant={activeFeedback.variant}
-      onClick={dismiss}
-      className={cn(
-        "fixed inset-0 z-[100] flex items-center justify-center bg-background/25 p-4 backdrop-blur-[2px] transition-opacity duration-200 motion-reduce:transition-none",
-        isLeaving ? "opacity-0" : "opacity-100"
-      )}
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) dismiss();
+      }}
     >
-      <div
-        key={activeFeedback.id}
-        onClick={(event) => event.stopPropagation()}
+      <DialogContent
+        data-feedback-variant={activeFeedback.variant}
+        onCloseAutoFocus={() => {
+          if (!isLeaving || activeFeedbackIdRef.current !== activeFeedback.id) return;
+
+          restoreFeedbackFocus(returnFocusContextRef.current);
+          returnFocusContextRef.current = null;
+          activeFeedbackIdRef.current = null;
+        }}
         className={cn(
-          "glass-elevated aurora-feedback-enter relative w-full max-w-sm overflow-hidden rounded-2xl border px-6 py-7 text-center shadow-elevated transition-all duration-200 motion-reduce:animate-none motion-reduce:transition-none",
-          isError
+          "aurora-feedback-enter relative w-full max-w-sm overflow-hidden rounded-2xl border px-6 py-7 text-center shadow-elevated transition-all duration-200 motion-reduce:animate-none motion-reduce:transition-none",
+          isNegative
             ? "border-rose-500/40 ring-1 ring-destructive/25"
             : "border-aurora-cyan/30",
           isLeaving ? "scale-95 opacity-0" : "scale-100 opacity-100"
@@ -242,41 +313,36 @@ export function SuccessFeedbackProvider() {
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent to-transparent",
-            isError ? "via-rose-500/80" : "via-aurora-cyan/70"
+            isNegative ? "via-rose-500/80" : "via-aurora-cyan/70"
           )}
         />
         <div
           aria-hidden="true"
           className={cn(
             "pointer-events-none absolute -top-12 left-1/2 h-28 w-28 -translate-x-1/2 rounded-full blur-2xl",
-            isError ? "bg-rose-500/20" : "bg-aurora-cyan/15"
+            isNegative ? "bg-rose-500/20" : "bg-aurora-cyan/15"
           )}
         />
-
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label={
-            isError
-              ? "Dismiss error notification"
-              : "Dismiss success notification"
-          }
-          className="aurora-ring absolute right-3 top-3 inline-flex h-7 w-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground motion-reduce:transition-none"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
 
         <div className="relative mx-auto mb-4 flex h-16 w-16 items-center justify-center">
           <div
             aria-hidden="true"
             className={cn(
               "absolute inset-0 rounded-full blur-md",
-              isError
+              isNegative
                 ? "bg-gradient-to-br from-rose-500/25 via-destructive/20 to-amber-500/20"
                 : "bg-gradient-to-br from-aurora-violet/20 via-aurora-blue/15 to-aurora-cyan/25"
             )}
           />
-          {isError ? (
+          {!isNegative && (
+            <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+              <span className="aurora-feedback-particle aurora-feedback-particle-1" />
+              <span className="aurora-feedback-particle aurora-feedback-particle-2" />
+              <span className="aurora-feedback-particle aurora-feedback-particle-3" />
+              <span className="aurora-feedback-particle aurora-feedback-particle-4" />
+            </div>
+          )}
+          {isNegative ? (
             <svg
               viewBox="0 0 64 64"
               fill="none"
@@ -392,15 +458,18 @@ export function SuccessFeedbackProvider() {
           )}
         </div>
 
-        <h2 className="break-words text-base font-semibold leading-snug tracking-tight text-foreground">
+        <DialogTitle className="break-words text-base font-semibold leading-snug tracking-tight text-foreground">
           {activeFeedback.title}
-        </h2>
-        {activeFeedback.description && (
-          <p className="mt-1.5 break-words text-sm leading-relaxed text-muted-foreground">
-            {activeFeedback.description}
-          </p>
-        )}
-      </div>
-    </div>
+        </DialogTitle>
+        <DialogDescription
+          className={cn(
+            "mt-1.5 break-words text-sm leading-relaxed text-muted-foreground",
+            !activeFeedback.description && "sr-only"
+          )}
+        >
+          {activeFeedback.description ?? "No additional details."}
+        </DialogDescription>
+      </DialogContent>
+    </Dialog>
   );
 }

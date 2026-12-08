@@ -574,8 +574,6 @@ export function CsvImportWizard({
       setImportReport(report);
       setStep(4);
       if (report.imported > 0 || report.updated > 0) {
-        const msg = `Import complete: ${report.imported} inserted, ${report.updated} updated.`;
-        toast.success(msg);
         triggerSuccessFeedback({
           title: "Student Import Complete",
           description: `${report.imported} inserted, ${report.updated} updated. Existing unmentioned students were preserved.`,

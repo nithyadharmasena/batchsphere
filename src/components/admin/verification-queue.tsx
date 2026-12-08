@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 import { Check, ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -23,6 +22,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import {
+  triggerDeclineFeedback,
+  triggerFailureFeedback,
+  triggerSuccessFeedback,
+} from "@/components/ui/success-feedback";
 import type { Student, VerificationStatus } from "@/types/database";
 
 type SortField =
@@ -51,8 +55,30 @@ function displayStatus(status: VerificationStatus) {
   return status === "unverified" ? "Pending" : status;
 }
 
+function getVerificationErrorMessage(status: number, error: unknown) {
+  if (typeof error === "string") {
+    const message = error.trim();
+    if (
+      message &&
+      !/[\r\n]/.test(message) &&
+      !/\b(?:stack trace|SQLSTATE|at\s+\w+\s*\()/i.test(message)
+    ) {
+      if (status === 403 && message.toLowerCase() === "forbidden") {
+        return "You do not have permission to perform this action.";
+      }
+      return message.slice(0, 320);
+    }
+  }
+
+  if (status === 401) return "Your session has expired. Sign in again.";
+  if (status === 403) return "You do not have permission to perform this action.";
+  if (status === 409) return "This verification request has already been processed.";
+  return "The verification request could not be completed. Please try again.";
+}
+
 export function VerificationQueue({ initialPending }: { initialPending: Student[] }) {
   const router = useRouter();
+  const processingRef = React.useRef(false);
   const [items, setItems] = React.useState(initialPending);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set());
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -155,6 +181,8 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
   };
 
   const handleDecision = async (studentId: string, approve: boolean) => {
+    if (processingRef.current) return;
+    processingRef.current = true;
     setBusyId(studentId);
     try {
       const res = await fetch(`/api/admin/verification/${studentId}`, {
@@ -162,9 +190,13 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ decision: approve ? "approve" : "reject" }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as { error?: unknown };
       if (!res.ok) {
-        toast.error(body.error ?? "Failed to update verification status");
+        triggerFailureFeedback({
+          title: "Verification Failed!",
+          description: getVerificationErrorMessage(res.status, body.error),
+          durationMs: 5000,
+        });
         return;
       }
 
@@ -185,17 +217,33 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
         next.delete(studentId);
         return next;
       });
-      toast.success(approve ? "Student verified & activated" : "Verification rejected");
+      if (approve) {
+        triggerSuccessFeedback({
+          title: "Verification Successful!",
+          description: "The student has been successfully verified.",
+        });
+      } else {
+        triggerDeclineFeedback({
+          title: "Verification Declined",
+          description: "The student verification request was rejected.",
+        });
+      }
       router.refresh();
     } catch {
-      toast.error("Network error while updating verification status");
+      triggerFailureFeedback({
+        title: "Verification Failed!",
+        description: "Unable to contact the server. Check your connection and try again.",
+        durationMs: 5000,
+      });
     } finally {
+      processingRef.current = false;
       setBusyId(null);
     }
   };
 
   const handleBulkDecision = async () => {
-    if (!pendingDecision || selectedCount === 0) return;
+    if (processingRef.current || !pendingDecision || selectedCount === 0) return;
+    processingRef.current = true;
     setBulkBusy(true);
     try {
       const res = await fetch("/api/admin/verification/bulk", {
@@ -212,15 +260,27 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
       });
       const body = (await res.json().catch(() => ({}))) as BulkResult;
       if (!res.ok) {
-        toast.error(body.error ?? "Bulk verification failed");
+        setPendingDecision(null);
+        setRejectionReason("");
+        triggerFailureFeedback({
+          title: "Verification Failed!",
+          description: getVerificationErrorMessage(res.status, body.error),
+          durationMs: 5000,
+        });
         return;
       }
 
       const updatedIds = body.updatedIds ?? [];
       const updatedCount = body.updated ?? updatedIds.length;
-      const failedCount = body.failed ?? body.failures?.length ?? 0;
+      const failedCount = Math.max(
+        body.failed ?? body.failures?.length ?? 0,
+        selectedCount - updatedCount - (body.skipped ?? 0)
+      );
       const skippedCount = body.skipped ?? 0;
       const verification_status = pendingDecision === "approve" ? "verified" : "rejected";
+      const partialMessage = `${updatedCount} succeeded, ${failedCount} failed, ${skippedCount} skipped.${
+        body.failures?.[0]?.reason ? ` ${body.failures[0].reason}.` : ""
+      }`;
 
       if (updatedIds.length > 0) {
         const updatedIdSet = new Set(updatedIds);
@@ -238,26 +298,44 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
       }
       setSelectedIds(new Set());
 
-      if (updatedCount === 0) {
-        toast.error(`No requests processed; ${failedCount} failed and ${skippedCount} skipped.`);
-      } else if (failedCount > 0 || skippedCount > 0 || updatedCount < selectedCount) {
-        toast.warning(
-          `${updatedCount} processed; ${failedCount} failed and ${skippedCount} skipped.`
-        );
+      if (failedCount > 0 || skippedCount > 0 || updatedCount < selectedCount) {
+        triggerFailureFeedback({
+          title: "Verification Failed!",
+          description: partialMessage,
+          durationMs: 5000,
+        });
+      } else if (pendingDecision === "approve" && updatedCount > 0) {
+        triggerSuccessFeedback({
+          title: "Verification Successful!",
+          description: `${updatedCount} student${updatedCount === 1 ? "" : "s"} successfully verified.`,
+        });
       } else if (updatedCount > 0) {
-        toast.success(
-          pendingDecision === "approve"
-            ? `${updatedCount} students verified and activated`
-            : `${updatedCount} verifications rejected`
-        );
+        const reason = rejectionReason.trim();
+        triggerDeclineFeedback({
+          title: "Verification Declined",
+          description: `${updatedCount} student verification request${updatedCount === 1 ? "" : "s"} rejected.${reason ? ` Reason: ${reason}` : ""}`,
+        });
+      } else {
+        triggerFailureFeedback({
+          title: "Verification Failed!",
+          description: "No selected requests could be processed.",
+          durationMs: 5000,
+        });
       }
 
       setPendingDecision(null);
       setRejectionReason("");
       router.refresh();
     } catch {
-      toast.error("Network error while processing bulk verification");
+      setPendingDecision(null);
+      setRejectionReason("");
+      triggerFailureFeedback({
+        title: "Verification Failed!",
+        description: "Unable to contact the server. Check your connection and try again.",
+        durationMs: 5000,
+      });
     } finally {
+      processingRef.current = false;
       setBulkBusy(false);
     }
   };
@@ -333,7 +411,7 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
           <Button
             type="button"
             size="sm"
-            disabled={selectedCount === 0 || bulkBusy}
+            disabled={selectedCount === 0 || bulkBusy || busyId !== null}
             onClick={() => setPendingDecision("approve")}
           >
             <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -343,7 +421,7 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
             type="button"
             size="sm"
             variant="destructive"
-            disabled={selectedCount === 0 || bulkBusy}
+            disabled={selectedCount === 0 || bulkBusy || busyId !== null}
             onClick={() => setPendingDecision("reject")}
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -361,7 +439,7 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
                   type="checkbox"
                   aria-label="Select all pending requests on this page"
                   checked={allPageSelected}
-                  disabled={selectablePageItems.length === 0 || bulkBusy}
+                  disabled={selectablePageItems.length === 0 || bulkBusy || busyId !== null}
                   onChange={togglePageSelection}
                   className="h-4 w-4 rounded border-input accent-primary"
                 />
@@ -392,7 +470,7 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
                       type="checkbox"
                       aria-label={`Select ${student.full_name} (${student.registration_number})`}
                       checked={selectedIds.has(student.id)}
-                      disabled={!isActionable(student) || bulkBusy}
+                      disabled={!isActionable(student) || bulkBusy || busyId !== null}
                       onChange={() =>
                         setSelectedIds((previous) => {
                           const next = new Set(previous);
@@ -431,7 +509,7 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={busyId === student.id || bulkBusy}
+                          disabled={busyId !== null || bulkBusy}
                           onClick={() => handleDecision(student.id, false)}
                         >
                           {busyId === student.id ? (
@@ -444,7 +522,7 @@ export function VerificationQueue({ initialPending }: { initialPending: Student[
                         <Button
                           type="button"
                           size="sm"
-                          disabled={busyId === student.id || bulkBusy}
+                          disabled={busyId !== null || bulkBusy}
                           onClick={() => handleDecision(student.id, true)}
                         >
                           {busyId === student.id ? (

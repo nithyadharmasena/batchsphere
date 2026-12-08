@@ -421,7 +421,6 @@ export function SettingsManager() {
     const validationErrors = validateDraft(draftSettings);
     if (Object.keys(validationErrors).length > 0) {
       setFieldErrors(validationErrors);
-      toast.error("Please fix the highlighted validation errors before saving.");
       triggerFailureFeedback({
         title: "Validation Failed",
         description: "Please fix the highlighted setting errors before saving.",
@@ -452,7 +451,6 @@ export function SettingsManager() {
           setConflictError(
             "Settings were updated by another administrator while you were editing. Reload the latest values before retrying so no changes are overwritten."
           );
-          toast.error("Settings changed elsewhere. Reload required.");
           triggerFailureFeedback({
             title: "Concurrent Update Detected",
             description:
@@ -490,7 +488,6 @@ export function SettingsManager() {
         initialDomThemeRef.current = updatedSaved.batch_info.theme_palette;
         setPalette(updatedSaved.batch_info.theme_palette, { userOverride: false });
       }
-      toast.success("System settings saved.");
       triggerSuccessFeedback({
         title: "Settings Saved",
         description: "System and theme configuration updated successfully.",
@@ -498,7 +495,6 @@ export function SettingsManager() {
       router.refresh();
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : "Failed to save settings.";
-      toast.error(errorMsg);
       triggerFailureFeedback({
         title: "Failed to Save Settings",
         description: errorMsg,

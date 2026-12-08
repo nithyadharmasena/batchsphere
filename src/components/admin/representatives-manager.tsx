@@ -201,7 +201,6 @@ export function RepresentativesManager({
         toast.error(body.error ?? "Failed to assign role");
         return;
       }
-      toast.success("Role assigned");
       triggerSuccessFeedback({
         title: "Role Assigned",
         description: "The representative role assignment was saved.",
@@ -231,7 +230,6 @@ export function RepresentativesManager({
         toast.error(body.error ?? "Failed to revoke role");
         return;
       }
-      toast.success("Role revoked");
       triggerSuccessFeedback({
         title: "Role Revoked",
         description: "The role assignment was removed.",
@@ -264,9 +262,6 @@ export function RepresentativesManager({
         toast.error(body.error ?? "Failed to update role permission");
         return;
       }
-      toast.success(
-        currentlyEnabled ? "Permission removed from role" : "Permission assigned to role"
-      );
       triggerSuccessFeedback({
         title: currentlyEnabled ? "Permission Removed" : "Permission Granted",
         description: "The role permission matrix was updated.",
@@ -313,7 +308,6 @@ export function RepresentativesManager({
         toast.error(body.error ?? "Failed to create custom role");
         return;
       }
-      toast.success("Custom role created");
       triggerSuccessFeedback({
         title: "Custom Role Created",
         description: `${newName.trim()} is now available for assignment.`,
@@ -362,7 +356,6 @@ export function RepresentativesManager({
         toast.error(body.error ?? "Failed to update role");
         return;
       }
-      toast.success("Role updated");
       triggerSuccessFeedback({
         title: "Role Updated",
         description: "The role details were saved.",
@@ -390,7 +383,6 @@ export function RepresentativesManager({
         toast.error(body.error ?? "Failed to delete custom role");
         return;
       }
-      toast.success("Custom role deleted");
       triggerSuccessFeedback({
         title: "Custom Role Deleted",
         description: "The custom role was permanently removed.",

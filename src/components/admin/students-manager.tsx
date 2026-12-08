@@ -803,7 +803,6 @@ export function StudentsManager({
           (typeof fieldErrors[0] === "string" && fieldErrors[0]) ||
           result?.error ||
           "Failed to save student record";
-        toast.error(errorMessage);
         triggerFailureFeedback({
           title: editingStudent ? "Unable to Update Student" : "Unable to Register Student",
           description: errorMessage,
@@ -839,7 +838,6 @@ export function StudentsManager({
     } catch (err) {
       const errorMessage =
         err instanceof Error ? err.message : "Failed to save student record";
-      toast.error(errorMessage);
       triggerFailureFeedback({
         title: editingStudent ? "Unable to Update Student" : "Unable to Register Student",
         description: errorMessage,
@@ -862,7 +860,6 @@ export function StudentsManager({
       const result = await res.json().catch(() => null);
       if (!res.ok) {
         const errorMessage = result?.error ?? "Failed to delete student";
-        toast.error(errorMessage);
         triggerFailureFeedback({
           title: "Unable to Delete Student",
           description: errorMessage,
@@ -882,7 +879,6 @@ export function StudentsManager({
     } catch (err) {
       const errorMessage =
         err instanceof Error ? err.message : "Failed to delete student";
-      toast.error(errorMessage);
       triggerFailureFeedback({
         title: "Unable to Delete Student",
         description: errorMessage,
@@ -943,7 +939,6 @@ export function StudentsManager({
       const result = await res.json();
       if (!res.ok) {
         const errorMessage = result.error ?? "Import failed";
-        toast.error(errorMessage);
         triggerFailureFeedback({
           title: "Spreadsheet Import Failed",
           description: errorMessage,
@@ -951,9 +946,6 @@ export function StudentsManager({
         return;
       }
 
-      toast.success(
-        `Imported ${result.imported} students (${result.updated ?? 0} updated, ${result.duplicates.length} duplicates, ${result.errors.length} errors)`
-      );
       triggerSuccessFeedback({
         title: "Spreadsheet Import Complete",
         description: `${result.imported} inserted, ${result.updated ?? 0} updated.`,
@@ -964,7 +956,6 @@ export function StudentsManager({
         err instanceof Error
           ? err.message
           : "Failed to parse or import the selected file.";
-      toast.error(errorMessage);
       triggerFailureFeedback({
         title: "Spreadsheet Import Failed",
         description: errorMessage,
