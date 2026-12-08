@@ -47,6 +47,7 @@ import {
   type EventTypeValue,
   type RepresentativeOption,
 } from "@/lib/calendar/aggregator";
+import { getGoogleHolidayDateKeys } from "@/lib/calendar/google-holidays";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,11 +55,30 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input, Textarea } from "@/components/ui/input";
 import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
 import { SUPPORTED_OFFICIAL_HOLIDAY_YEARS } from "@/lib/calendar/sri-lanka-holidays";
-import type { HolidayCategory, PublicHoliday } from "@/types/database";
+import type {
+  GoogleCalendarHoliday,
+  HolidayCategory,
+  PublicHoliday,
+} from "@/types/database";
 import { cn } from "@/lib/utils";
 
 type CalendarView = "month" | "week" | "day" | "agenda";
 type StatusPillFilter = "all" | "overdue" | "due_soon" | "upcoming" | "past";
+
+interface CalendarHolidayEntry {
+  uid: string;
+  title: string;
+  startDate: string;
+  endDate: string;
+  description: string | null;
+  categoryLabel: string;
+  sourceLabel: string;
+  isGoogleCalendar: boolean;
+}
+
+function makeCalendarHolidayKey(startDate: string, endDate: string, title: string): string {
+  return `${startDate}|${endDate}|${title.trim().toLowerCase().replace(/\s+/g, " ")}`;
+}
 
 const CATEGORY_STYLES: Record<
   string,
@@ -128,6 +148,9 @@ interface Props {
   canSendNotifications: boolean;
   items: CalendarItem[];
   holidays?: PublicHoliday[];
+  googleHolidays?: GoogleCalendarHoliday[];
+  canSyncGoogleHolidays?: boolean;
+  lastGoogleHolidaySyncAt?: string | null;
   representatives: RepresentativeOption[];
   documents: DocumentAttachmentOption[];
   departments?: DepartmentOption[];
@@ -149,6 +172,9 @@ export function CoordinationCalendarClient({
   canSendNotifications,
   items,
   holidays = [],
+  googleHolidays = [],
+  canSyncGoogleHolidays = false,
+  lastGoogleHolidaySyncAt = null,
   representatives,
   documents,
   departments = [],
@@ -168,6 +194,8 @@ export function CoordinationCalendarClient({
   const [statusPill, setStatusPill] = React.useState<StatusPillFilter>("all");
 
   const [selectedItem, setSelectedItem] = React.useState<CalendarItem | null>(null);
+  const [selectedHoliday, setSelectedHoliday] =
+    React.useState<CalendarHolidayEntry | null>(null);
   const [selectedDateKey, setSelectedDateKey] = React.useState<string | null>(null);
   const [showHolidays, setShowHolidays] = React.useState(true);
   const [holidaysList, setHolidaysList] = React.useState<PublicHoliday[]>(holidays);
@@ -187,10 +215,17 @@ export function CoordinationCalendarClient({
   const [holidayNotes, setHolidayNotes] = React.useState("");
   const [savingHoliday, setSavingHoliday] = React.useState(false);
   const [syncingYear, setSyncingYear] = React.useState<number | null>(null);
+  const [syncingGoogleHolidays, setSyncingGoogleHolidays] = React.useState(false);
+  const [googleHolidaySyncAt, setGoogleHolidaySyncAt] =
+    React.useState<string | null>(lastGoogleHolidaySyncAt);
 
   React.useEffect(() => {
     setHolidaysList(holidays);
   }, [holidays]);
+
+  React.useEffect(() => {
+    setGoogleHolidaySyncAt(lastGoogleHolidaySyncAt);
+  }, [lastGoogleHolidaySyncAt]);
 
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingEventId, setEditingEventId] = React.useState<string | null>(null);
@@ -267,22 +302,116 @@ export function CoordinationCalendarClient({
     return map;
   }, [filteredItems]);
 
-  const holidaysByDateKey = React.useMemo(() => {
-    const map = new Map<string, PublicHoliday[]>();
-    if (!showHolidays) return map;
+  const visibleHolidays = React.useMemo(() => {
+    if (!showHolidays) return [];
     const q = searchQuery.trim().toLowerCase();
-    for (const h of holidaysList) {
-      if (h.is_enabled === false) continue;
-      if (q) {
-        const hay = `${h.name_en} ${h.name_si ?? ""} ${h.name_ta ?? ""} ${h.notes ?? ""} ${h.category}`.toLowerCase();
-        if (!hay.includes(q)) continue;
+    const confirmedGoogleHolidays = googleHolidays.filter(
+      (holiday) => holiday.status === "confirmed"
+    );
+    const googleHolidayKeys = new Set(
+      confirmedGoogleHolidays.map((holiday) =>
+        makeCalendarHolidayKey(holiday.start_date, holiday.end_date, holiday.title)
+      )
+    );
+    const curatedHolidays = holidaysList
+      .filter((holiday) => holiday.is_enabled !== false)
+      .filter((holiday) => {
+        const hay =
+          `${holiday.name_en} ${holiday.name_si ?? ""} ${holiday.name_ta ?? ""} ` +
+          `${holiday.notes ?? ""} ${holiday.category}`.toLowerCase();
+        return !q || hay.includes(q);
+      });
+    const curatedHolidayKeys = new Set(
+      curatedHolidays.map((holiday) =>
+        makeCalendarHolidayKey(
+          holiday.holiday_date,
+          addDaysToDateKey(holiday.holiday_date, 1),
+          holiday.name_en
+        )
+      )
+    );
+    const curated: CalendarHolidayEntry[] = curatedHolidays.map((holiday) => {
+      const endDate = addDaysToDateKey(holiday.holiday_date, 1);
+      const isGoogleCalendar = googleHolidayKeys.has(
+        makeCalendarHolidayKey(holiday.holiday_date, endDate, holiday.name_en)
+      );
+      return {
+        uid: `batchsphere-holiday:${holiday.id}`,
+        title: holiday.name_en,
+        startDate: holiday.holiday_date,
+        endDate,
+        description: holiday.notes,
+        categoryLabel: HOLIDAY_CATEGORY_LABELS[holiday.category],
+        sourceLabel: isGoogleCalendar ? "BatchSphere · Google Calendar" : "BatchSphere",
+        isGoogleCalendar,
+      };
+    });
+    const imported: CalendarHolidayEntry[] = confirmedGoogleHolidays
+      .filter(
+        (holiday) =>
+          !curatedHolidayKeys.has(
+            makeCalendarHolidayKey(holiday.start_date, holiday.end_date, holiday.title)
+          )
+      )
+      .filter((holiday) => {
+        const hay = `${holiday.title} ${holiday.description ?? ""} ${holiday.category}`.toLowerCase();
+        return !q || hay.includes(q);
+      })
+      .map((holiday) => ({
+        uid: `google-holiday:${holiday.external_event_id}`,
+        title: holiday.title,
+        startDate: holiday.start_date,
+        endDate: holiday.end_date,
+        description: holiday.description,
+        categoryLabel:
+          holiday.category === "poya"
+            ? "Poya Day"
+            : holiday.category === "public"
+              ? "Public Holiday"
+              : "Observance",
+        sourceLabel: "Google Calendar",
+        isGoogleCalendar: true,
+      }));
+
+    return [...curated, ...imported].sort(
+      (a, b) => a.startDate.localeCompare(b.startDate) || a.title.localeCompare(b.title)
+    );
+  }, [googleHolidays, holidaysList, searchQuery, showHolidays]);
+
+  const holidaysByDateKey = React.useMemo(() => {
+    const map = new Map<string, CalendarHolidayEntry[]>();
+    for (const holiday of visibleHolidays) {
+      for (const dateKey of getGoogleHolidayDateKeys(holiday.startDate, holiday.endDate)) {
+        const entries = map.get(dateKey) ?? [];
+        entries.push(holiday);
+        map.set(dateKey, entries);
       }
-      const list = map.get(h.holiday_date) ?? [];
-      list.push(h);
-      map.set(h.holiday_date, list);
     }
     return map;
-  }, [holidaysList, showHolidays, searchQuery]);
+  }, [visibleHolidays]);
+
+  const agendaEntries = React.useMemo(() => {
+    const entries: Array<
+      | { kind: "item"; dateKey: string; sortTime: string; item: CalendarItem }
+      | { kind: "holiday"; dateKey: string; sortTime: string; holiday: CalendarHolidayEntry }
+    > = [
+      ...filteredItems.map((item) => ({
+        kind: "item" as const,
+        dateKey: item.dateKey,
+        sortTime: item.startAt,
+        item,
+      })),
+      ...visibleHolidays.map((holiday) => ({
+        kind: "holiday" as const,
+        dateKey: holiday.startDate,
+        sortTime: `${holiday.startDate}T00:00:00`,
+        holiday,
+      })),
+    ];
+    return entries.sort(
+      (a, b) => a.dateKey.localeCompare(b.dateKey) || a.sortTime.localeCompare(b.sortTime)
+    );
+  }, [filteredItems, visibleHolidays]);
 
   const overdueCount = React.useMemo(() => items.filter((i) => i.isOverdue).length, [items]);
   const dueSoonCount = React.useMemo(() => items.filter((i) => i.isDueSoon).length, [items]);
@@ -428,6 +557,58 @@ export function CoordinationCalendarClient({
     }
   };
 
+  const handleSyncGoogleHolidays = async () => {
+    if (!canSyncGoogleHolidays || syncingGoogleHolidays) return;
+
+    setSyncingGoogleHolidays(true);
+    try {
+      const response = await fetch("/api/admin/holidays/google-calendar/sync", {
+        method: "POST",
+        cache: "no-store",
+      });
+      const body = (await response.json().catch(() => null)) as
+        | {
+            error?: string;
+            imported?: number;
+            updated?: number;
+            unchanged?: number;
+            cancelled?: number;
+            syncedAt?: string;
+            warning?: string;
+          }
+        | null;
+      if (!response.ok) {
+        toast.error(body?.error ?? "Failed to synchronize Sri Lankan holidays.");
+        return;
+      }
+      if (
+        !body ||
+        !Number.isInteger(body.imported) ||
+        !Number.isInteger(body.updated) ||
+        !Number.isInteger(body.unchanged) ||
+        !Number.isInteger(body.cancelled) ||
+        typeof body.syncedAt !== "string"
+      ) {
+        toast.error("The holiday synchronization returned an invalid result.");
+        return;
+      }
+
+      setGoogleHolidaySyncAt(body.syncedAt);
+      triggerSuccessFeedback({
+        title: "Sri Lankan Holidays Synced",
+        description:
+          `Imported ${body.imported}, updated ${body.updated}, ` +
+          `unchanged ${body.unchanged}, cancelled ${body.cancelled}.`,
+      });
+      if (body.warning) toast.error(body.warning);
+      router.refresh();
+    } catch {
+      toast.error("Network error while synchronizing Sri Lankan holidays.");
+    } finally {
+      setSyncingGoogleHolidays(false);
+    }
+  };
+
   const handleNotifyRepresentatives = async (
     item: CalendarItem,
     scope: "assigned" | "all_reps"
@@ -497,6 +678,8 @@ export function CoordinationCalendarClient({
   );
   const weekKeys = React.useMemo(() => getWeekDateKeys(cursorDateKey), [cursorDateKey]);
   const cursorMonthPrefix = cursorDateKey.slice(0, 7);
+  const cursorDayItems = itemsByDateKey.get(cursorDateKey) ?? [];
+  const cursorDayHolidays = holidaysByDateKey.get(cursorDateKey) ?? [];
 
   return (
     <div className="space-y-4">
@@ -602,6 +785,42 @@ export function CoordinationCalendarClient({
             >
               Past ({pastCount})
             </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={showHolidays ? "secondary" : "outline"}
+              aria-pressed={showHolidays}
+              onClick={() => setShowHolidays((shown) => !shown)}
+            >
+              {showHolidays ? (
+                <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              Sri Lankan holidays
+            </Button>
+            {canSyncGoogleHolidays && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={syncingGoogleHolidays}
+                aria-label="Synchronize Sri Lankan Google holidays"
+                onClick={() => void handleSyncGoogleHolidays()}
+              >
+                <RefreshCw
+                  className={cn("h-3.5 w-3.5", syncingGoogleHolidays && "animate-spin")}
+                  aria-hidden="true"
+                />
+                {syncingGoogleHolidays ? "Syncing..." : "Sync holidays"}
+              </Button>
+            )}
+            <span className="text-[11px] text-muted-foreground" aria-live="polite">
+              Google sync:{" "}
+              {googleHolidaySyncAt
+                ? formatDateTimeInTimeZone(googleHolidaySyncAt, timeZone)
+                : "not run"}
+            </span>
           </div>
 
           <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
@@ -732,6 +951,11 @@ export function CoordinationCalendarClient({
               <div className="grid grid-cols-7">
                 {monthGridKeys.map((key) => {
                   const dayItems = itemsByDateKey.get(key) ?? [];
+                  const dayHolidays = holidaysByDateKey.get(key) ?? [];
+                  const dayEntries = [
+                    ...dayItems.map((item) => ({ kind: "item" as const, item })),
+                    ...dayHolidays.map((holiday) => ({ kind: "holiday" as const, holiday })),
+                  ];
                   const inMonth = key.startsWith(cursorMonthPrefix);
                   const isToday = key === todayKey;
                   const dayNumber = Number(key.slice(8, 10));
@@ -771,7 +995,24 @@ export function CoordinationCalendarClient({
                         )}
                       </div>
                       <div className="space-y-1">
-                        {dayItems.slice(0, 3).map((item) => {
+                        {dayEntries.slice(0, 3).map((entry) => {
+                          if (entry.kind === "holiday") {
+                            return (
+                              <button
+                                key={entry.holiday.uid}
+                                type="button"
+                                title={entry.holiday.title}
+                                aria-label={`Holiday: ${entry.holiday.title}`}
+                                onClick={() => setSelectedHoliday(entry.holiday)}
+                                className="flex w-full min-w-0 items-center gap-1 truncate rounded border border-amber-600/20 bg-amber-500/10 px-1.5 py-0.5 text-left text-[11px] font-medium text-amber-900 hover:bg-amber-500/20 dark:text-amber-100"
+                              >
+                                <Flag className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                <span className="truncate">{entry.holiday.title}</span>
+                              </button>
+                            );
+                          }
+
+                          const item = entry.item;
                           const catStyle = getCategoryStyle(item.category);
                           return (
                             <button
@@ -800,7 +1041,7 @@ export function CoordinationCalendarClient({
                             </button>
                           );
                         })}
-                        {dayItems.length > 3 && (
+                        {dayEntries.length > 3 && (
                           <button
                             type="button"
                             onClick={() => {
@@ -809,7 +1050,7 @@ export function CoordinationCalendarClient({
                             }}
                             className="block w-full px-1 text-left text-[10px] text-muted-foreground hover:underline"
                           >
-                            +{dayItems.length - 3} more
+                            +{dayEntries.length - 3} more
                           </button>
                         )}
                       </div>
@@ -826,6 +1067,7 @@ export function CoordinationCalendarClient({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-7">
           {weekKeys.map((key) => {
             const dayItems = itemsByDateKey.get(key) ?? [];
+            const dayHolidays = holidaysByDateKey.get(key) ?? [];
             const isToday = key === todayKey;
 
             return (
@@ -843,42 +1085,65 @@ export function CoordinationCalendarClient({
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-2 p-3 pt-0">
-                  {dayItems.length === 0 ? (
+                  {dayItems.length === 0 && dayHolidays.length === 0 ? (
                     <p className="text-[11px] text-muted-foreground">No items</p>
                   ) : (
-                    dayItems.map((item) => (
-                      <button
-                        key={item.uid}
-                        type="button"
-                        onClick={() => setSelectedItem(item)}
-                        className="w-full rounded-md border p-2 text-left text-xs hover:bg-muted/40"
-                      >
-                        <p className="font-medium line-clamp-2">{item.title}</p>
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {item.allDay ? "All day" : formatTimeInTimeZone(item.startAt, timeZone)}
-                        </p>
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          <Badge variant="secondary" className="text-[10px]">
-                            {item.category}
-                          </Badge>
-                          {item.targetDepartmentCode && (
+                    <>
+                      {dayHolidays.map((holiday) => (
+                        <button
+                          key={holiday.uid}
+                          type="button"
+                          onClick={() => setSelectedHoliday(holiday)}
+                          className="w-full rounded-md border border-amber-600/25 bg-amber-500/10 p-2 text-left text-xs text-amber-950 hover:bg-amber-500/20 dark:text-amber-100"
+                        >
+                          <span className="flex items-start gap-1.5 font-medium">
+                            <Flag className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span className="break-words">{holiday.title}</span>
+                          </span>
+                          <span className="mt-1 flex flex-wrap gap-1">
                             <Badge variant="outline" className="text-[10px]">
-                              {item.targetDepartmentCode}
+                              {holiday.categoryLabel}
                             </Badge>
-                          )}
-                          {item.isOverdue && (
-                            <Badge variant="destructive" className="text-[10px]">
-                              Overdue
-                            </Badge>
-                          )}
-                          {item.isDueSoon && (
                             <Badge variant="outline" className="text-[10px]">
-                              Due soon
+                              {holiday.sourceLabel}
                             </Badge>
-                          )}
-                        </div>
-                      </button>
-                    ))
+                          </span>
+                        </button>
+                      ))}
+                      {dayItems.map((item) => (
+                        <button
+                          key={item.uid}
+                          type="button"
+                          onClick={() => setSelectedItem(item)}
+                          className="w-full rounded-md border p-2 text-left text-xs hover:bg-muted/40"
+                        >
+                          <p className="font-medium line-clamp-2">{item.title}</p>
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            {item.allDay ? "All day" : formatTimeInTimeZone(item.startAt, timeZone)}
+                          </p>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            <Badge variant="secondary" className="text-[10px]">
+                              {item.category}
+                            </Badge>
+                            {item.targetDepartmentCode && (
+                              <Badge variant="outline" className="text-[10px]">
+                                {item.targetDepartmentCode}
+                              </Badge>
+                            )}
+                            {item.isOverdue && (
+                              <Badge variant="destructive" className="text-[10px]">
+                                Overdue
+                              </Badge>
+                            )}
+                            {item.isDueSoon && (
+                              <Badge variant="outline" className="text-[10px]">
+                                Due soon
+                              </Badge>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </>
                   )}
                 </CardContent>
               </Card>
@@ -905,44 +1170,82 @@ export function CoordinationCalendarClient({
             )}
           </CardHeader>
           <CardContent className="space-y-3">
-            {(itemsByDateKey.get(cursorDateKey) ?? []).length === 0 ? (
+            {cursorDayItems.length === 0 && cursorDayHolidays.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 No coordination activities scheduled for this day.
               </p>
             ) : (
-              (itemsByDateKey.get(cursorDateKey) ?? []).map((item) => (
-                <div
-                  key={item.uid}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-sm">{item.title}</span>
-                      <Badge variant="secondary">{item.category}</Badge>
-                      {item.allDay && <Badge variant="outline">All day</Badge>}
-                      {item.targetDepartmentCode && (
-                        <Badge variant="outline">{item.targetDepartmentCode}</Badge>
-                      )}
-                      {item.isOverdue && <Badge variant="destructive">Overdue</Badge>}
-                      {item.isDueSoon && <Badge variant="outline">Due within 24h</Badge>}
+              <>
+                {cursorDayHolidays.map((holiday) => (
+                  <div
+                    key={holiday.uid}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-600/25 bg-amber-500/10 p-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Flag className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-200" aria-hidden="true" />
+                        <span className="break-words font-medium text-sm">{holiday.title}</span>
+                        <Badge variant="outline">{holiday.categoryLabel}</Badge>
+                        <Badge variant="outline">{holiday.sourceLabel}</Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {formatDateKeyLabel(holiday.startDate, {
+                          month: "short",
+                          day: "numeric",
+                          year: "numeric",
+                        })}
+                        {holiday.endDate !== addDaysToDateKey(holiday.startDate, 1)
+                          ? ` – ${formatDateKeyLabel(addDaysToDateKey(holiday.endDate, -1), {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })}`
+                          : " (All day)"}
+                      </p>
                     </div>
-                    <p className="text-xs text-muted-foreground">
-                      {item.allDay
-                        ? `${formatDateKeyLabel(item.dateKey, {
-                            month: "short",
-                            day: "numeric",
-                            year: "numeric",
-                          })} (All day)`
-                        : formatDateTimeInTimeZone(item.startAt, timeZone)}
-                      {item.venue ? ` · ${item.venue}` : ""}
-                      {item.responsibleRepName ? ` · Rep: ${item.responsibleRepName}` : ""}
-                    </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setSelectedHoliday(holiday)}
+                    >
+                      Details
+                    </Button>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => setSelectedItem(item)}>
-                    Details
-                  </Button>
-                </div>
-              ))
+                ))}
+                {cursorDayItems.map((item) => (
+                  <div
+                    key={item.uid}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-sm">{item.title}</span>
+                        <Badge variant="secondary">{item.category}</Badge>
+                        {item.allDay && <Badge variant="outline">All day</Badge>}
+                        {item.targetDepartmentCode && (
+                          <Badge variant="outline">{item.targetDepartmentCode}</Badge>
+                        )}
+                        {item.isOverdue && <Badge variant="destructive">Overdue</Badge>}
+                        {item.isDueSoon && <Badge variant="outline">Due within 24h</Badge>}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {item.allDay
+                          ? `${formatDateKeyLabel(item.dateKey, {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })} (All day)`
+                          : formatDateTimeInTimeZone(item.startAt, timeZone)}
+                        {item.venue ? ` · ${item.venue}` : ""}
+                        {item.responsibleRepName ? ` · Rep: ${item.responsibleRepName}` : ""}
+                      </p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => setSelectedItem(item)}>
+                      Details
+                    </Button>
+                  </div>
+                ))}
+              </>
             )}
           </CardContent>
         </Card>
@@ -951,49 +1254,95 @@ export function CoordinationCalendarClient({
       {view === "agenda" && (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Agenda ({filteredItems.length} items)</CardTitle>
+            <CardTitle className="text-base">Agenda ({agendaEntries.length} items)</CardTitle>
           </CardHeader>
           <CardContent className="space-y-2.5">
-            {filteredItems.length === 0 ? (
+            {agendaEntries.length === 0 ? (
               <p className="py-8 text-center text-sm text-muted-foreground">
                 No calendar items match the current filters.
               </p>
             ) : (
-              filteredItems.map((item) => (
-                <div
-                  key={item.uid}
-                  className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"
-                >
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                      <span className="text-sm font-medium">{item.title}</span>
-                      <Badge variant="secondary">{item.category}</Badge>
-                      <Badge variant="outline">{item.status}</Badge>
-                      {item.allDay && <Badge variant="outline">All day</Badge>}
-                      {item.targetDepartmentCode && (
-                        <Badge variant="outline">{item.targetDepartmentCode}</Badge>
-                      )}
-                      {item.isOverdue && <Badge variant="destructive">Overdue</Badge>}
-                      {item.isDueSoon && <Badge variant="outline">Due in 24h</Badge>}
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {item.allDay
-                        ? `${formatDateKeyLabel(item.dateKey, {
+              agendaEntries.map((entry) => {
+                if (entry.kind === "holiday") {
+                  return (
+                    <div
+                      key={entry.holiday.uid}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-600/25 bg-amber-500/10 p-3"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Flag className="h-3.5 w-3.5 shrink-0 text-amber-700 dark:text-amber-200" aria-hidden="true" />
+                          <span className="break-words text-sm font-medium">{entry.holiday.title}</span>
+                          <Badge variant="outline">{entry.holiday.categoryLabel}</Badge>
+                          <Badge variant="outline">{entry.holiday.sourceLabel}</Badge>
+                        </div>
+                        <p className="text-xs text-muted-foreground">
+                          {formatDateKeyLabel(entry.holiday.startDate, {
                             month: "short",
                             day: "numeric",
                             year: "numeric",
-                          })} (All day)`
-                        : formatDateTimeInTimeZone(item.startAt, timeZone)}
-                      {item.venue ? ` · ${item.venue}` : ""}
-                      {item.responsibleRepName ? ` · Rep: ${item.responsibleRepName}` : ""}
-                    </p>
+                          })}
+                          {entry.holiday.endDate !==
+                          addDaysToDateKey(entry.holiday.startDate, 1)
+                            ? ` – ${formatDateKeyLabel(
+                                addDaysToDateKey(entry.holiday.endDate, -1),
+                                {
+                                  month: "short",
+                                  day: "numeric",
+                                  year: "numeric",
+                                }
+                              )}`
+                            : " (All day)"}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setSelectedHoliday(entry.holiday)}
+                      >
+                        View
+                      </Button>
+                    </div>
+                  );
+                }
+
+                const item = entry.item;
+                return (
+                  <div
+                    key={item.uid}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                        <span className="text-sm font-medium">{item.title}</span>
+                        <Badge variant="secondary">{item.category}</Badge>
+                        <Badge variant="outline">{item.status}</Badge>
+                        {item.allDay && <Badge variant="outline">All day</Badge>}
+                        {item.targetDepartmentCode && (
+                          <Badge variant="outline">{item.targetDepartmentCode}</Badge>
+                        )}
+                        {item.isOverdue && <Badge variant="destructive">Overdue</Badge>}
+                        {item.isDueSoon && <Badge variant="outline">Due in 24h</Badge>}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {item.allDay
+                          ? `${formatDateKeyLabel(item.dateKey, {
+                              month: "short",
+                              day: "numeric",
+                              year: "numeric",
+                            })} (All day)`
+                          : formatDateTimeInTimeZone(item.startAt, timeZone)}
+                        {item.venue ? ` · ${item.venue}` : ""}
+                        {item.responsibleRepName ? ` · Rep: ${item.responsibleRepName}` : ""}
+                      </p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => setSelectedItem(item)}>
+                      View
+                    </Button>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => setSelectedItem(item)}>
-                    View
-                  </Button>
-                </div>
-              ))
+                );
+              })
             )}
           </CardContent>
         </Card>
@@ -1109,6 +1458,66 @@ export function CoordinationCalendarClient({
                     </Button>
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={selectedHoliday !== null}
+        onOpenChange={(open) => !open && setSelectedHoliday(null)}
+      >
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="break-words">{selectedHoliday?.title}</DialogTitle>
+          </DialogHeader>
+          {selectedHoliday && (
+            <div className="space-y-4 text-sm">
+              <div className="flex flex-wrap gap-2">
+                <Badge variant="outline">
+                  <Flag className="mr-1 h-3 w-3" aria-hidden="true" />
+                  {selectedHoliday.categoryLabel}
+                </Badge>
+                <Badge variant="outline">{selectedHoliday.sourceLabel}</Badge>
+                {selectedHoliday.isGoogleCalendar && (
+                  <Badge variant="secondary">Read-only</Badge>
+                )}
+              </div>
+              <div className="space-y-1.5 text-xs text-muted-foreground">
+                <p>
+                  <strong className="text-foreground">When:</strong>{" "}
+                  {formatDateKeyLabel(selectedHoliday.startDate, {
+                    month: "long",
+                    day: "numeric",
+                    year: "numeric",
+                  })}
+                  {selectedHoliday.endDate !==
+                  addDaysToDateKey(selectedHoliday.startDate, 1)
+                    ? ` – ${formatDateKeyLabel(
+                        addDaysToDateKey(selectedHoliday.endDate, -1),
+                        {
+                          month: "long",
+                          day: "numeric",
+                          year: "numeric",
+                        }
+                      )}`
+                    : " (All day)"}
+                </p>
+                <p>
+                  <strong className="text-foreground">Source:</strong>{" "}
+                  {selectedHoliday.sourceLabel}
+                </p>
+              </div>
+              {selectedHoliday.description && (
+                <p className="whitespace-pre-wrap break-words rounded-md bg-muted/40 p-3 text-xs">
+                  {selectedHoliday.description}
+                </p>
+              )}
+              <div className="flex justify-end border-t pt-3">
+                <Button type="button" variant="outline" onClick={() => setSelectedHoliday(null)}>
+                  Close
+                </Button>
               </div>
             </div>
           )}

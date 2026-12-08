@@ -4,6 +4,8 @@ import type {
   ContentVisibilityStatus,
   CustomFieldType,
   GlobalSearchResult,
+  GoogleCalendarHolidayCategory,
+  GoogleCalendarHolidayStatus,
   GradeRule,
   HolidayCategory,
   ImportBatchStatus,
@@ -989,6 +991,84 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      google_calendar_holidays: {
+        Row: {
+          id: string;
+          source_calendar_id: string;
+          external_event_id: string;
+          title: string;
+          start_date: string;
+          end_date: string;
+          description: string | null;
+          status: GoogleCalendarHolidayStatus;
+          category: GoogleCalendarHolidayCategory;
+          original_event_metadata: Json;
+          last_synced_at: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          source_calendar_id: string;
+          external_event_id: string;
+          title: string;
+          start_date: string;
+          end_date: string;
+          description?: string | null;
+          status?: GoogleCalendarHolidayStatus;
+          category: GoogleCalendarHolidayCategory;
+          original_event_metadata?: Json;
+          last_synced_at: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          source_calendar_id?: string;
+          external_event_id?: string;
+          title?: string;
+          start_date?: string;
+          end_date?: string;
+          description?: string | null;
+          status?: GoogleCalendarHolidayStatus;
+          category?: GoogleCalendarHolidayCategory;
+          original_event_metadata?: Json;
+          last_synced_at?: string;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      google_calendar_sync_state: {
+        Row: {
+          source_calendar_id: string;
+          last_successful_sync_at: string;
+          imported_count: number;
+          updated_count: number;
+          unchanged_count: number;
+          cancelled_count: number;
+          updated_at: string;
+        };
+        Insert: {
+          source_calendar_id: string;
+          last_successful_sync_at: string;
+          imported_count?: number;
+          updated_count?: number;
+          unchanged_count?: number;
+          cancelled_count?: number;
+          updated_at?: string;
+        };
+        Update: {
+          source_calendar_id?: string;
+          last_successful_sync_at?: string;
+          imported_count?: number;
+          updated_count?: number;
+          unchanged_count?: number;
+          cancelled_count?: number;
+          updated_at?: string;
+        };
+        Relationships: [];
       };
       department_selection_cycles: {
         Row: {
@@ -2157,6 +2237,13 @@ export type Database = {
       };
       get_admin_analytics_summary: {
         Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      sync_google_calendar_holidays: {
+        Args: {
+          p_events: Json;
+          p_start_year: number;
+        };
         Returns: Json;
       };
     };

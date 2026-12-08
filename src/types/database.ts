@@ -262,6 +262,42 @@ export type PublicHoliday = {
   updated_at: string;
 };
 
+export type GoogleCalendarHolidayStatus = "confirmed" | "cancelled";
+export type GoogleCalendarHolidayCategory = "poya" | "public" | "observance";
+export type GoogleCalendarHolidayMetadata =
+  | string
+  | number
+  | boolean
+  | null
+  | GoogleCalendarHolidayMetadata[]
+  | { [key: string]: GoogleCalendarHolidayMetadata | undefined };
+
+export type GoogleCalendarHoliday = {
+  id: string;
+  source_calendar_id: string;
+  external_event_id: string;
+  title: string;
+  start_date: string;
+  end_date: string;
+  description: string | null;
+  status: GoogleCalendarHolidayStatus;
+  category: GoogleCalendarHolidayCategory;
+  original_event_metadata: GoogleCalendarHolidayMetadata;
+  last_synced_at: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export type GoogleCalendarSyncState = {
+  source_calendar_id: string;
+  last_successful_sync_at: string;
+  imported_count: number;
+  updated_count: number;
+  unchanged_count: number;
+  cancelled_count: number;
+  updated_at: string;
+};
+
 export type AuditLog = {
   id: string;
   actor_id: string | null;

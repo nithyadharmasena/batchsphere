@@ -18,7 +18,7 @@ BatchSphere is a production-ready, single-batch student coordination platform bu
 - **Flexible CSV/XLSX Import & Custom Student Fields**:
   - 4-step import wizard with smart header auto-detection, custom field definitions (`student_custom_field_definitions`), reusable column mappings (`student_import_mappings`), zero-write dry-run preview, non-destructive merge (empty cells never overwrite existing data), multi-student conflict blocking, explicit overwrite confirmation, and transactional rollback on failure.
 - **7-Theme Catalog, Coordination Calendar & Global Success Feedback**:
-  - 7 configurable themes (`midnight-aurora`, `ocean-depth`, `emerald-night`, `royal-violet`, `arctic-light`, `graphite`, `sunset-glow`) with per-portal clamping (`student_enabled_themes`), circular View Transitions light/dark reveal, enhanced Coordination Calendar (`all_day`, search, department & past/upcoming filters), and global Midnight Aurora SVG checkmark feedback (`SuccessFeedbackProvider`) with `prefers-reduced-motion` support.
+  - 7 configurable themes (`midnight-aurora`, `ocean-depth`, `emerald-night`, `royal-violet`, `arctic-light`, `graphite`, `sunset-glow`) with per-portal clamping (`student_enabled_themes`), circular View Transitions light/dark reveal, enhanced Coordination Calendar (`all_day`, search, department & past/upcoming filters, read-only Sri Lankan Google holiday sync), and global Midnight Aurora SVG checkmark feedback (`SuccessFeedbackProvider`) with `prefers-reduced-motion` support.
 - **Intelligent Multi-Field Search & Privacy Controls**:
   - Admin search across `pg_trgm`-indexed `search_text`, custom fields, and `nic_normalized`; privacy-filtered student portal directory honoring `privacy_policy` and `is_visible_to_student` while stripping NIC, DOB, and guardian data.
 - **Dynamic Portal Modules & Department Targeting**:
@@ -34,7 +34,7 @@ For full production deployment details, security headers, manual QA checklist, a
 
 ### 1. Create a New Supabase Project
 1. Create a new project in [Supabase](https://supabase.com/dashboard).
-2. Run all **25 SQL migrations** in `supabase/migrations/` in numeric order (`001_initial_schema.sql` → `027_phase2_rbac_themes_hardening.sql`; `012` and `014` are intentionally unused) via the Supabase SQL Editor or `supabase db push`.
+2. Run all **28 SQL migrations** in `supabase/migrations/` in numeric order (`001_initial_schema.sql` → `030_google_calendar_holidays.sql`; `012` and `014` are intentionally unused) via the Supabase SQL Editor or `supabase db push`.
 3. Enable **Google OAuth** under **Authentication → Providers → Google** and add `https://your-domain.vercel.app/auth/callback` (and `http://localhost:3000/auth/callback` for local dev) as authorized redirect URLs. Set your Supabase **Site URL** to match `NEXT_PUBLIC_SITE_URL`.
 
 ### 2. Local Development
@@ -52,6 +52,8 @@ npm run typecheck
 npm run test
 npm run dev
 ```
+
+The Sri Lankan holiday sync uses Google's public iCalendar feed and needs no Google API key or personal Google OAuth. Apply migration `030_google_calendar_holidays.sql`; a `batch_owner` can run **Sync holidays** from `/admin/calendar`. No scheduled-job endpoint is configured, so synchronization is manual.
 
 > On Windows PowerShell, invoke `npm.cmd` (for example `npm.cmd run test`) if script execution policy blocks `npm`.
 

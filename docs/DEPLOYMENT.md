@@ -24,7 +24,7 @@ Copy [.env.example](../.env.example) to `.env.local` for local development and c
 ## 2. Supabase Setup & Database Migrations
 
 ### Running Migrations
-Apply all **25 SQL migration files** under `supabase/migrations/` in exact numeric order (`001` through `027`; numbers `012` and `014` are intentionally unused):
+Apply all **28 SQL migration files** under `supabase/migrations/` in exact numeric order (`001` through `030`; numbers `012` and `014` are intentionally unused):
 
 1. `001_initial_schema.sql` — Core tables, enums, and `updated_at` trigger function
 2. `002_rls_policies.sql` — Row Level Security policies and RBAC helpers
@@ -43,6 +43,15 @@ Apply all **25 SQL migration files** under `supabase/migrations/` in exact numer
 15. `025_security_indexes_hardening.sql` — `SET search_path = ''` on core RLS helpers, tighter `profiles`/`storage.objects` policies, and hot-path indexes
 16. `026_student_auth_and_flexible_fields.sql` — Extended student identity/custom fields, nullable email, `search_text` trigram index & trigger, `student_sessions` (`service_role`-only), `student_custom_field_definitions`, `student_import_mappings`, `Super Admin` display name update, extended `audit_logs`, and portal `visibility_status` / `target_department_id` RLS
 17. `027_phase2_rbac_themes_hardening.sql` — Seeds `portal.access` permission (without auto-granting to non-Super-Admin roles), adds `current_assigned_department_id()` and `is_department_rep_only()` helpers, adds `guard_super_admin_role_protection()` trigger on `public.user_roles`, hardens `sync_student_search_text()` as `SECURITY DEFINER`, adds `events.all_day`, and enforces department-scoped RLS across `students`, `announcements`, `events`, `tasks`, `surveys`, and `modules`
+18. `028_academic_semesters_holidays_audit_snapshot.sql` — Academic semester/result extensions, curated Sri Lankan holidays, audit snapshots, and supporting indexes
+19. `029_security_remediation.sql` — Additional role-scope, security, and privilege-remediation fixes
+20. `030_google_calendar_holidays.sql` — Isolated Google holiday storage, admin-readable RLS, sync-state tracking, and an atomic service-role-only synchronization RPC
+
+### Sri Lankan Google Holiday Synchronization
+- The calendar imports from Google's public **Holidays in Sri Lanka** iCalendar feed (`en.lk#holiday@group.v.calendar.google.com`). No Google API key or personal Google OAuth connection is required.
+- Migration `030_google_calendar_holidays.sql` must be applied before synchronization. Imported rows are stored separately from manually curated `public_holidays` and BatchSphere events.
+- A `batch_owner` (**Super Admin**) can trigger **Sync holidays** from `/admin/calendar`; the server validates the feed and writes the snapshot atomically. Other roles cannot trigger synchronization, and imported holidays are read-only.
+- No scheduled-job configuration is present in this deployment setup. Synchronization is therefore manual; no cron secret or new environment variable is required. Existing server-only Supabase configuration remains required.
 
 ### Staging Verification & Rollback Considerations for Migration `027`
 - **Before Applying in Production**: Take a Supabase database snapshot/backup and verify at least one active `batch_owner` row exists in `public.user_roles` (because `guard_super_admin_role_protection()` blocks removing or demoting the last remaining `batch_owner`).
@@ -67,7 +76,7 @@ In **Supabase Dashboard → Authentication**:
 
 ## 3. Production Deployment Checklist
 
-1. **Apply Database Migrations**: Confirm all **25 migrations** (`001`–`027`, skipping `012` & `014`) have succeeded on your target Supabase project.
+1. **Apply Database Migrations**: Confirm all **28 migrations** (`001`–`030`, skipping `012` & `014`) have succeeded on your target Supabase project.
 2. **Import Repository in Vercel**: Connect the GitHub repository (**Framework Preset**: Next.js, Node.js `20.x` or `22.x` LTS).
 3. **Configure Environment Variables**: Set all variables from Section 1 in Vercel Project Settings (`SUPABASE_SERVICE_ROLE_KEY` and `BATCHSPHERE_INITIAL_SUPER_ADMIN_EMAIL` marked server-only/sensitive).
 4. **Verify Health Endpoint**:
@@ -116,6 +125,10 @@ In **Supabase Dashboard → Authentication**:
    - Sign in as a `department_representative`: confirm auto-targeting to their assigned department, `403` on cross-department API payloads or global Departments/Academic Years mutations, and `409` delete protection on referenced departments/modules/academic years.
    - In `/admin/settings`, preview and save one of the 7 themes (`midnight-aurora`, `ocean-depth`, `emerald-night`, `royal-violet`, `arctic-light`, `graphite`, `sunset-glow`), verify `student_enabled_themes` clamps the Student Portal theme picker, and confirm Coordination Calendar `All-day` events + search/department filters persist via `/api/admin/events`.
    - Import a CSV with reordered headers, empty cells on existing students, and an ambiguous multi-student identifier conflict: verify empty cells preserve existing values and conflicts are blocked without overwriting either student.
+8. **Sri Lankan Google Holidays (`/admin/calendar`)**:
+   - After applying migration `030`, sign in as `batch_owner`, run **Sync holidays**, and verify imported/updated/unchanged/cancelled counts and the last-sync timestamp.
+   - Verify multi-day and Poya holidays appear in month, week, day, and agenda views, the visibility toggle does not affect BatchSphere events, and holiday details identify Google Calendar as the source and are read-only.
+   - Verify representatives and students cannot trigger synchronization (`403`) and do not receive the sync action.
 
 ---
 

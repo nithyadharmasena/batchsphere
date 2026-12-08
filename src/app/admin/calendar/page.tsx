@@ -1,8 +1,16 @@
 import { createClient } from "@/lib/supabase/server";
 import { hasPermission, requirePermission } from "@/lib/auth/permissions";
 import { getSystemSettings } from "@/lib/settings";
+import {
+  canSyncGoogleHolidays,
+  GOOGLE_SRI_LANKA_CALENDAR_ID,
+} from "@/lib/calendar/google-holidays";
 import { mergeHolidaysWithBuiltIn } from "@/lib/calendar/sri-lanka-holidays";
-import type { PublicHoliday } from "@/types/database";
+import type {
+  GoogleCalendarHoliday,
+  GoogleCalendarSyncState,
+  PublicHoliday,
+} from "@/types/database";
 import {
   aggregateCoordinationCalendarItems,
   extractEligibleRepresentatives,
@@ -63,6 +71,23 @@ export default async function AdminCoordinationCalendarPage() {
     .select("*")
     .order("holiday_date", { ascending: true });
 
+  const googleHolidaysQuery = supabase
+    .from("google_calendar_holidays")
+    .select(
+      "id, source_calendar_id, external_event_id, title, start_date, end_date, description, status, category, original_event_metadata, last_synced_at, created_at, updated_at"
+    )
+    .eq("source_calendar_id", GOOGLE_SRI_LANKA_CALENDAR_ID)
+    .eq("status", "confirmed")
+    .order("start_date", { ascending: true });
+
+  const googleHolidaySyncStateQuery = supabase
+    .from("google_calendar_sync_state")
+    .select(
+      "source_calendar_id, last_successful_sync_at, imported_count, updated_count, unchanged_count, cancelled_count, updated_at"
+    )
+    .eq("source_calendar_id", GOOGLE_SRI_LANKA_CALENDAR_ID)
+    .maybeSingle();
+
   if (ctx.isDepartmentScoped && ctx.assignedDepartmentId) {
     const deptId = ctx.assignedDepartmentId;
     eventsQuery.or(
@@ -90,6 +115,8 @@ export default async function AdminCoordinationCalendarPage() {
     { data: userRoles, error: rolesErr },
     documentsRes,
     holidaysRes,
+    googleHolidaysRes,
+    googleHolidaySyncStateRes,
   ] = await Promise.all([
     getSystemSettings().catch(() => null),
     supabase
@@ -119,6 +146,8 @@ export default async function AdminCoordinationCalendarPage() {
       ? Promise.resolve({ data: [], error: null })
       : documentsQuery,
     holidaysQuery,
+    googleHolidaysQuery,
+    googleHolidaySyncStateQuery,
   ]);
 
   const holidays = mergeHolidaysWithBuiltIn(
@@ -135,7 +164,9 @@ export default async function AdminCoordinationCalendarPage() {
       tasksRes.error ||
       rolesErr ||
       documentsRes.error ||
-      deptsErr
+      deptsErr ||
+      googleHolidaysRes.error ||
+      googleHolidaySyncStateRes.error
   );
 
   const representatives = extractEligibleRepresentatives(
@@ -214,6 +245,12 @@ export default async function AdminCoordinationCalendarPage() {
         canSendNotifications={canSendNotifications && !unassignedDeptRep}
         items={items}
         holidays={holidays}
+        googleHolidays={(googleHolidaysRes.data ?? []) as GoogleCalendarHoliday[]}
+        canSyncGoogleHolidays={canSyncGoogleHolidays(ctx.roles)}
+        lastGoogleHolidaySyncAt={
+          (googleHolidaySyncStateRes.data as GoogleCalendarSyncState | null)
+            ?.last_successful_sync_at ?? null
+        }
         representatives={representatives}
         documents={documentOptions}
         departments={departmentOptions}
