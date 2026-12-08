@@ -302,7 +302,7 @@ export function SuccessFeedbackProvider() {
           activeFeedbackIdRef.current = null;
         }}
         className={cn(
-          "aurora-feedback-enter relative w-full max-w-sm overflow-hidden rounded-2xl border px-6 py-7 text-center shadow-elevated transition-all duration-200 motion-reduce:animate-none motion-reduce:transition-none",
+          "aurora-feedback-enter z-[51] w-full max-w-sm overflow-hidden rounded-2xl border px-6 py-7 text-center shadow-elevated transition-all duration-200 motion-reduce:animate-none motion-reduce:transition-none",
           isNegative
             ? "border-rose-500/40 ring-1 ring-destructive/25"
             : "border-aurora-cyan/30",

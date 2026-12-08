@@ -289,6 +289,30 @@ test("POST /api/admin/verification/[studentId] enforces students.verify, allowli
   assert.match(queueSrc, /setSelectedIds\(new Set\(\)\)/);
 });
 
+test("Verification feedback maps individual and bulk outcomes to the correct visible states", () => {
+  const queueSrc = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/components/admin/verification-queue.tsx"),
+    "utf8"
+  );
+  const feedbackSrc = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/components/ui/success-feedback.tsx"),
+    "utf8"
+  );
+
+  assert.match(queueSrc, /if \(approve\) \{\s*triggerSuccessFeedback/);
+  assert.match(queueSrc, /else \{\s*triggerDeclineFeedback/);
+  assert.match(queueSrc, /getVerificationErrorMessage\(res\.status,\s*body\.error\)/);
+  assert.match(queueSrc, /status === 403[\s\S]{0,180}?permission/);
+  assert.match(queueSrc, /Unable to contact the server/);
+  assert.match(queueSrc, /failedCount > 0 \|\| skippedCount > 0[\s\S]{0,180}?triggerFailureFeedback/);
+  assert.match(queueSrc, /pendingDecision === "approve"[\s\S]{0,180}?triggerSuccessFeedback/);
+  assert.match(queueSrc, /triggerDeclineFeedback\(\{[\s\S]{0,160}?verification request/);
+  assert.match(queueSrc, /No selected requests could be processed/);
+  assert.match(feedbackSrc, /<Dialog\s+open/);
+  assert.match(feedbackSrc, /<DialogContent/);
+  assert.match(feedbackSrc, /activeFeedback\.title/);
+});
+
 test("Middleware allows /api/auth/register publicly while keeping protected APIs gated, and RegisterForm rejects redirects/HTML", () => {
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
   const root = path.resolve(currentDir, "..");

@@ -1872,6 +1872,22 @@ test("Manual close and Escape use Radix focus restoration; auto-dismiss reaches 
   assert.match(feedbackSrc, /setActiveFeedback\(null\);/);
 });
 
+test("Feedback dialog keeps fixed positioning and stacks above the Radix backdrop", () => {
+  const feedbackSrc = readRepoFile("src/components/ui/success-feedback.tsx");
+  const dialogSrc = readRepoFile("src/components/ui/dialog.tsx");
+  const dialogContentSrc = dialogSrc.slice(dialogSrc.indexOf("const DialogContent ="));
+  const baseClass = dialogContentSrc.match(/className=\{cn\(\s*"([^"]+)"/)?.[1];
+  const feedbackClass = feedbackSrc.match(/"aurora-feedback-enter[^"]+"/)?.[0]?.slice(1, -1);
+
+  assert.ok(baseClass, "DialogContent must define its fixed positioning classes");
+  assert.ok(feedbackClass, "feedback content must define its visual classes");
+
+  const mergedClass = nodeRequire("tailwind-merge").twMerge(baseClass, feedbackClass);
+  assert.match(mergedClass, /(?:^|\s)fixed(?:\s|$)/);
+  assert.match(mergedClass, /(?:^|\s)z-\[51\](?:\s|$)/);
+  assert.doesNotMatch(mergedClass, /(?:^|\s)relative(?:\s|$)/);
+});
+
 test("Consumers using global feedback do not also emit duplicate toasts for the same action", () => {
   const consumers = [
     "src/components/admin/announcements-manager.tsx",
