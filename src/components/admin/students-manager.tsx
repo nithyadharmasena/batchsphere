@@ -991,8 +991,8 @@ export function StudentsManager({
     <div className="space-y-4">
       <Card>
         <CardContent className="space-y-3 p-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="relative w-full lg:max-w-md">
+          <div className="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+            <div className="relative w-full min-w-0 md:max-w-md">
               <Search
                 className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground"
                 aria-hidden="true"
@@ -1023,7 +1023,7 @@ export function StudentsManager({
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2 md:justify-end">
               {canImportExport && (
                 <>
                   <Button
@@ -1050,7 +1050,7 @@ export function StudentsManager({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-5">
             <Select
               value={statusFilter}
               onValueChange={(value) => {
@@ -1059,7 +1059,7 @@ export function StudentsManager({
                 navigateWithParams({ status: value, page: 1 });
               }}
             >
-              <SelectTrigger aria-label="Filter by status" className="w-full sm:w-[175px]">
+              <SelectTrigger aria-label="Filter by status" className="w-full min-w-0">
                 <SelectValue placeholder="All Statuses" />
               </SelectTrigger>
               <SelectContent>
@@ -1084,7 +1084,7 @@ export function StudentsManager({
             >
               <SelectTrigger
                 aria-label={lockedDepartmentId ? "Assigned department" : "Filter by department"}
-                className="w-full sm:w-[215px]"
+                className="w-full min-w-0"
               >
                 <SelectValue placeholder="All Departments" />
               </SelectTrigger>
@@ -1109,7 +1109,7 @@ export function StudentsManager({
                 navigateWithParams({ district: value, page: 1 });
               }}
             >
-              <SelectTrigger aria-label="Filter by district" className="w-full sm:w-[175px]">
+              <SelectTrigger aria-label="Filter by district" className="w-full min-w-0">
                 <SelectValue placeholder="All Districts" />
               </SelectTrigger>
               <SelectContent>
@@ -1130,7 +1130,7 @@ export function StudentsManager({
                 navigateWithParams({ gender: value, page: 1 });
               }}
             >
-              <SelectTrigger aria-label="Filter by gender" className="w-full sm:w-[155px]">
+              <SelectTrigger aria-label="Filter by gender" className="w-full min-w-0">
                 <SelectValue placeholder="All Genders" />
               </SelectTrigger>
               <SelectContent>
@@ -1154,7 +1154,7 @@ export function StudentsManager({
                 navigateWithParams({ sort: field, asc, page: 1 });
               }}
             >
-              <SelectTrigger aria-label="Sort students" className="w-full sm:w-[195px]">
+              <SelectTrigger aria-label="Sort students" className="w-full min-w-0">
                 <SelectValue placeholder="Sort by" />
               </SelectTrigger>
               <SelectContent>

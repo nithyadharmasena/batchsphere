@@ -838,14 +838,17 @@ export function AcademicsManager({
           </CardHeader>
           <CardContent className="space-y-4">
             {!isDepartmentScoped && (
-              <form onSubmit={addDepartment} className="flex flex-wrap gap-2">
+              <form
+                onSubmit={addDepartment}
+                className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-[minmax(9rem,0.8fr)_minmax(0,1.5fr)]"
+              >
                 <Input
                   required
                   aria-label="Department code"
                   placeholder="Code (e.g. CSE)"
                   value={deptCode}
                   onChange={(e) => setDeptCode(e.target.value)}
-                  className="w-28"
+                  className="w-full min-w-0"
                 />
                 <Input
                   required
@@ -853,7 +856,7 @@ export function AcademicsManager({
                   placeholder="Department Name"
                   value={deptName}
                   onChange={(e) => setDeptName(e.target.value)}
-                  className="min-w-[160px] flex-1"
+                  className="w-full min-w-0"
                 />
                 <Input
                   type="number"
@@ -862,16 +865,21 @@ export function AcademicsManager({
                   placeholder="Cap"
                   value={deptCap}
                   onChange={(e) => setDeptCap(e.target.value)}
-                  className="w-20"
+                  className="w-full min-w-0"
                 />
                 <Input
                   aria-label="Head of Department"
                   placeholder="HOD (optional)"
                   value={deptHod}
                   onChange={(e) => setDeptHod(e.target.value)}
-                  className="w-full sm:w-40"
+                  className="w-full min-w-0 sm:max-w-40"
                 />
-                <Button type="submit" size="sm" disabled={submittingKind !== null}>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={submittingKind !== null}
+                  className="justify-self-start sm:col-span-2"
+                >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />{" "}
                   {submittingKind === "department" ? "Adding..." : "Add"}
                 </Button>
@@ -883,37 +891,39 @@ export function AcademicsManager({
                 No departments configured yet.
               </p>
             ) : (
-              <div className="max-h-96 space-y-2 overflow-y-auto pr-0.5">
+              <div className="max-h-96 space-y-2 overflow-y-auto pb-2 pr-0.5">
                 {departments.map((d) => {
                   const isOwnDept = isDepartmentScoped && assignedDepartment?.id === d.id;
                   return (
                     <div
                       key={d.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm"
+                      className="grid min-w-0 grid-cols-1 gap-2 rounded-md border px-3 py-2 text-sm xl:grid-cols-[minmax(0,1fr)_auto]"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-semibold">{d.code}</span>
-                          <span className="truncate font-medium">{d.name}</span>
-                          <Badge variant={d.is_active ? "default" : "secondary"} className="text-xs">
-                            {d.is_active ? "Active" : "Inactive"}
-                          </Badge>
-                          {isOwnDept && (
-                            <Badge variant="outline" className="text-xs">
-                              Assigned
+                      <div className="min-w-0">
+                        <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2 gap-y-1">
+                          <span className="pt-0.5 font-mono text-xs font-semibold">{d.code}</span>
+                          <span className="min-w-0 break-words font-medium">{d.name}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={d.is_active ? "default" : "secondary"} className="text-xs">
+                              {d.is_active ? "Active" : "Inactive"}
                             </Badge>
+                            {isOwnDept && (
+                              <Badge variant="outline" className="text-xs">
+                                Assigned
+                              </Badge>
+                            )}
+                          </div>
+                          {(d.hod_name || d.description) && (
+                            <p className="col-span-3 mt-0.5 min-w-0 break-words text-xs text-muted-foreground">
+                              {d.hod_name ? `HOD: ${d.hod_name}` : ""}
+                              {d.hod_name && d.description ? " · " : ""}
+                              {d.description}
+                            </p>
                           )}
                         </div>
-                        {(d.hod_name || d.description) && (
-                          <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                            {d.hod_name ? `HOD: ${d.hod_name}` : ""}
-                            {d.hod_name && d.description ? " · " : ""}
-                            {d.description}
-                          </p>
-                        )}
                       </div>
 
-                      <div className="flex shrink-0 items-center gap-1.5">
+                      <div className="flex min-w-0 items-center justify-start gap-1.5 xl:justify-end">
                         <Badge variant="secondary">Cap: {d.capacity}</Badge>
                         {!isDepartmentScoped && (
                           <>

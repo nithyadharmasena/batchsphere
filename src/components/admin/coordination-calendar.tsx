@@ -501,8 +501,8 @@ export function CoordinationCalendarClient({
   return (
     <div className="space-y-4">
       <Card>
-        <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
-          <div className="flex flex-wrap items-center gap-2">
+        <CardContent className="grid min-w-0 gap-3 p-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={navigatePrev} aria-label="Previous">
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             </Button>
@@ -517,7 +517,7 @@ export function CoordinationCalendarClient({
             <Button type="button" variant="outline" size="sm" onClick={navigateNext} aria-label="Next">
               <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>
-            <span className="ml-2 text-sm font-semibold">
+            <span className="min-w-0 text-sm font-semibold sm:ml-2">
               {view === "month"
                 ? formatDateKeyLabel(cursorDateKey, { month: "long", year: "numeric" })
                 : view === "week"
@@ -537,7 +537,7 @@ export function CoordinationCalendarClient({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 lg:justify-end">
             {(["month", "week", "day", "agenda"] as CalendarView[]).map((v) => (
               <Button
                 key={v}
@@ -560,7 +560,7 @@ export function CoordinationCalendarClient({
       </Card>
 
       <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="grid min-w-0 gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -604,8 +604,8 @@ export function CoordinationCalendarClient({
             </Button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
+          <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="relative min-w-0">
               <Search
                 className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground"
                 aria-hidden="true"
@@ -616,7 +616,7 @@ export function CoordinationCalendarClient({
                 placeholder="Search title, notes, venue..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="h-9 w-52 pl-8 pr-7 text-xs"
+                className="h-9 w-full min-w-0 pl-8 pr-7 text-xs"
               />
               {searchQuery && (
                 <button
@@ -631,16 +631,21 @@ export function CoordinationCalendarClient({
             </div>
 
             {isDepartmentScoped && assignedDepartment ? (
-              <Badge variant="outline" className="h-9 gap-1.5 px-3 text-xs font-medium">
-                <Building2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                {assignedDepartment.code} — {assignedDepartment.name}
+              <Badge
+                variant="outline"
+                className="h-auto min-h-9 w-full min-w-0 max-w-full justify-start gap-1.5 whitespace-normal px-3 py-1 text-left text-xs font-medium"
+              >
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-primary" aria-hidden="true" />
+                <span className="min-w-0 break-words">
+                  {assignedDepartment.code} — {assignedDepartment.name}
+                </span>
               </Badge>
             ) : (
               <select
                 aria-label="Filter by department"
                 value={departmentFilter}
                 onChange={(e) => setDepartmentFilter(e.target.value)}
-                className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
+                className="h-9 w-full min-w-0 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
               >
                 <option value="all">All Departments</option>
                 <option value="__batch__">Batch-wide Only</option>
@@ -656,7 +661,7 @@ export function CoordinationCalendarClient({
               aria-label="Filter by category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
+              className="h-9 w-full min-w-0 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
             >
               <option value="all">All Categories</option>
               <option value="meeting">Meeting</option>
@@ -674,7 +679,7 @@ export function CoordinationCalendarClient({
               aria-label="Filter by responsible representative"
               value={repFilter}
               onChange={(e) => setRepFilter(e.target.value)}
-              className="h-9 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
+              className="h-9 w-full min-w-0 rounded-md border border-input/90 bg-background/85 px-3 text-xs shadow-sm aurora-ring"
             >
               <option value="all">All Representatives</option>
               {representatives.map((rep) => (
