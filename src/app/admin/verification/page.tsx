@@ -10,9 +10,9 @@ export default async function AdminVerificationPage() {
   const { data, error } = await supabase
     .from("students")
     .select("*")
-    .in("verification_status", ["pending", "unverified"])
+    .in("verification_status", ["pending", "unverified", "verified", "rejected"])
     .order("created_at", { ascending: true })
-    .limit(200);
+    .limit(2000);
 
   return (
     <div className="space-y-6">

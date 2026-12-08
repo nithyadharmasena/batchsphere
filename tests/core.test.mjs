@@ -263,6 +263,26 @@ test("POST /api/admin/verification/[studentId] enforces students.verify, allowli
   assert.equal(queueSrc.includes("@/lib/supabase/client"), false);
   assert.equal(queueSrc.includes("@/lib/supabase/admin"), false);
   assert.equal(queueSrc.includes(".from(\"students\")"), false);
+
+  const bulkRouteSrc = fs.readFileSync(
+    path.join(root, "src/app/api/admin/verification/bulk/route.ts"),
+    "utf8"
+  );
+  assert.match(bulkRouteSrc, /getAuthContext\(\)/);
+  assert.match(bulkRouteSrc, /hasPermission\(ctx,\s*["']students\.verify["']\)/);
+  assert.match(bulkRouteSrc, /bulkVerificationSchema\.safeParse/);
+  assert.match(bulkRouteSrc, /canAccessDepartmentResource\(ctx,\s*row\.department_id\)/);
+  assert.match(bulkRouteSrc, /\.in\("verification_status",\s*\["pending",\s*"unverified"\]\)/);
+  assert.match(bulkRouteSrc, /reason:\s*"Student was processed by another administrator"/);
+  assert.match(bulkRouteSrc, /updatedIds,/);
+  assert.match(bulkRouteSrc, /recordAuditLog/);
+
+  assert.match(queueSrc, /Verify All/);
+  assert.match(queueSrc, /Reject All/);
+  assert.match(queueSrc, /Select all pending requests on this page/);
+  assert.match(queueSrc, /aria-sort=/);
+  assert.match(queueSrc, /mode:\s*"selected"/);
+  assert.match(queueSrc, /setSelectedIds\(new Set\(\)\)/);
 });
 
 test("Middleware allows /api/auth/register publicly while keeping protected APIs gated, and RegisterForm rejects redirects/HTML", () => {

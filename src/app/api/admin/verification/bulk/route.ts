@@ -300,7 +300,6 @@ export async function POST(request: Request) {
   }
 
   const isApprove = decision === "approve";
-  const targetVerificationStatus: VerificationStatus = isApprove ? "verified" : "rejected";
   const trimmedReason = rejectionReason?.trim() || null;
   const nowIso = new Date().toISOString();
 
@@ -320,16 +319,20 @@ export async function POST(request: Request) {
         rejection_reason: trimmedReason,
       };
 
-  let skipped = 0;
+  const skipped = 0;
   let updated = 0;
   const updatedIds: string[] = [];
   const eligibleRows: TargetedStudentRow[] = [];
 
   for (const row of targetRows) {
-    if (row.verification_status === targetVerificationStatus) {
-      skipped += 1;
-    } else {
+    if (row.verification_status === "pending" || row.verification_status === "unverified") {
       eligibleRows.push(row);
+    } else {
+      failures.push({
+        id: row.id,
+        registration_number: row.registration_number,
+        reason: "Student is no longer pending or unverified",
+      });
     }
   }
 
@@ -339,7 +342,7 @@ export async function POST(request: Request) {
       .from("students")
       .update(updatePayload)
       .in("id", chunkIds)
-      .neq("verification_status", targetVerificationStatus);
+      .in("verification_status", ["pending", "unverified"]);
 
     const scopedChunkUpdate =
       scope.scoped && scope.departmentId
@@ -355,7 +358,11 @@ export async function POST(request: Request) {
           updated += 1;
           updatedIds.push(row.id);
         } else {
-          skipped += 1;
+          failures.push({
+            id: row.id,
+            registration_number: row.registration_number,
+            reason: "Student was processed by another administrator",
+          });
         }
       }
       continue;
@@ -369,7 +376,7 @@ export async function POST(request: Request) {
         .from("students")
         .update(updatePayload)
         .eq("id", row.id)
-        .neq("verification_status", targetVerificationStatus);
+        .in("verification_status", ["pending", "unverified"]);
 
       const scopedSingle =
         scope.scoped && scope.departmentId
@@ -393,7 +400,11 @@ export async function POST(request: Request) {
         updated += 1;
         updatedIds.push(row.id);
       } else {
-        skipped += 1;
+        failures.push({
+          id: row.id,
+          registration_number: row.registration_number,
+          reason: "Student was processed by another administrator",
+        });
       }
     }
   }
@@ -434,6 +445,7 @@ export async function POST(request: Request) {
       skipped,
       failed,
       failures,
+      updatedIds,
     },
     { headers: { "Cache-Control": "no-store" } }
   );
