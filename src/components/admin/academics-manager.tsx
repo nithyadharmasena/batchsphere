@@ -208,6 +208,10 @@ export function AcademicsManager({
     isDepartmentScoped ? false : initialScope.defaultIsCommon
   );
   const [modType, setModType] = React.useState<ModuleType>("core");
+  const modIsCore = modType === "core";
+  const setModIsCore = React.useCallback((checked: boolean) => {
+    setModType(checked ? "core" : "elective");
+  }, []);
   const [modCountsTowardGpa, setModCountsTowardGpa] = React.useState(true);
   const [modSearch, setModSearch] = React.useState("");
   const [modFilterDeptId, setModFilterDeptId] = React.useState("all");
@@ -260,6 +264,10 @@ export function AcademicsManager({
   const [editModDepartmentId, setEditModDepartmentId] = React.useState("");
   const [editModIsCommon, setEditModIsCommon] = React.useState(false);
   const [editModType, setEditModType] = React.useState<ModuleType>("core");
+  const editModIsCore = editModType === "core";
+  const setEditModIsCore = React.useCallback((checked: boolean) => {
+    setEditModType(checked ? "core" : "elective");
+  }, []);
   const [editModCountsTowardGpa, setEditModCountsTowardGpa] = React.useState(true);
   const [editModIsArchived, setEditModIsArchived] = React.useState(false);
   const [editModDesc, setEditModDesc] = React.useState("");

@@ -7,8 +7,6 @@ import {
   enrichAuditLogRows,
   fetchAuditCustomRoleLabels,
   formatAuditRoleName,
-  resolveAuditActorRoleDisplay,
-  resolveAuditRoleChangeTarget,
   summarizeActorRoleAssignments,
   type MinimalSupabaseTableReader,
 } from "@/lib/audit";
@@ -17,8 +15,6 @@ import {
   createRateLimitResponse,
   getClientIp,
 } from "@/lib/security/rate-limit";
-
-export { resolveAuditActorRoleDisplay, resolveAuditRoleChangeTarget };
 
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
