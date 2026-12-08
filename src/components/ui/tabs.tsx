@@ -13,7 +13,7 @@ const TabsList = React.forwardRef<
   <TabsPrimitive.List
     ref={ref}
     className={cn(
-      "inline-flex h-10 items-center justify-center rounded-lg border border-border/70 bg-muted/60 p-1 text-muted-foreground",
+      "inline-flex min-h-10 max-w-full items-center justify-start overflow-x-auto rounded-lg border border-border/70 bg-muted/60 p-1 text-muted-foreground sm:justify-center",
       className
     )}
     {...props}
@@ -28,7 +28,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex items-center justify-center whitespace-nowrap rounded-md border border-transparent px-3 py-1.5 text-sm font-medium transition-all aurora-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:border-aurora-violet/25 data-[state=active]:bg-background/95 data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+      "inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-transparent px-3 py-1.5 text-sm font-medium transition-all aurora-ring disabled:pointer-events-none disabled:opacity-50 motion-reduce:transition-none data-[state=active]:border-aurora-violet/25 data-[state=active]:bg-background/95 data-[state=active]:text-foreground data-[state=active]:shadow-sm",
       className
     )}
     {...props}
@@ -42,7 +42,10 @@ const TabsContent = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <TabsPrimitive.Content
     ref={ref}
-    className={cn("mt-3 aurora-ring", className)}
+    className={cn(
+      "mt-3 aurora-ring duration-200 data-[state=active]:animate-in data-[state=active]:fade-in-0 data-[state=active]:slide-in-from-bottom-1 motion-reduce:animate-none",
+      className
+    )}
     {...props}
   />
 ));

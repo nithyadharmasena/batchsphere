@@ -44,6 +44,8 @@ const importRequestSchema = z.object({
   mappingName: z.string().trim().max(100).nullable().optional(),
   customFields: z.array(z.string().max(64)).max(50).optional(),
   confirmOverwrite: z.boolean().optional().default(false),
+  dryRun: z.boolean().optional().default(false),
+  clearFields: z.array(z.string().max(80)).max(30).optional().default([]),
 });
 
 function chunkArray<T>(items: T[], size: number): T[][] {
@@ -119,56 +121,110 @@ function buildUpdatePayload(
   existing: StudentRowSnapshot,
   deptByCode: Map<string, string>,
   mappedCanonicalFields: Set<string> | null,
-  options: { statusProvided?: boolean; isDepartmentScoped?: boolean } = {}
+  options: {
+    statusProvided?: boolean;
+    isDepartmentScoped?: boolean;
+    clearFields?: Set<string>;
+  } = {}
 ): Database["public"]["Tables"]["students"]["Update"] {
-  // Empty CSV cells ("" / null / undefined) MUST NEVER overwrite existing non-empty student data.
+  // Empty CSV cells ("" / null / undefined) MUST NEVER overwrite existing non-empty student data
+  // unless the user intentionally includes that field in clearFields.
+  const clearSet = options.clearFields ?? new Set<string>();
   const shouldSet = (field: string, value: unknown) =>
     hasNonEmptyIncoming(value) &&
     (mappedCanonicalFields ? mappedCanonicalFields.has(field) : true);
+  const shouldClear = (field: string, value: unknown) =>
+    clearSet.has(field) && !hasNonEmptyIncoming(value);
 
   const update: Database["public"]["Tables"]["students"]["Update"] = {};
 
   if (shouldSet("student_id", r.student_id)) update.student_id = r.student_id!;
+  else if (shouldClear("student_id", r.student_id)) update.student_id = null;
+
   if (shouldSet("index_number", r.index_number)) update.index_number = r.index_number!;
+  else if (shouldClear("index_number", r.index_number)) update.index_number = null;
+
   if (shouldSet("name_with_initials", r.name_with_initials)) {
     update.name_with_initials = r.name_with_initials!;
+  } else if (shouldClear("name_with_initials", r.name_with_initials)) {
+    update.name_with_initials = null;
   }
+
   if (r.full_name && shouldSet("full_name", r.full_name)) {
     update.full_name = r.full_name;
   }
+
   if (shouldSet("good_name", r.good_name)) update.good_name = r.good_name!;
+  else if (shouldClear("good_name", r.good_name)) update.good_name = null;
+
   if (shouldSet("nic", r.nic_normalized)) update.nic_normalized = r.nic_normalized!;
+  else if (shouldClear("nic", r.nic_normalized)) update.nic_normalized = null;
+
   if (shouldSet("date_of_birth", r.date_of_birth)) {
     update.date_of_birth = r.date_of_birth!;
+  } else if (shouldClear("date_of_birth", r.date_of_birth)) {
+    update.date_of_birth = null;
   }
+
   if (shouldSet("gender", r.gender)) update.gender = r.gender!;
-  if (!options.isDepartmentScoped && shouldSet("department_code", r.department_code)) {
-    const deptId = r.department_code ? deptByCode.get(r.department_code) : undefined;
-    if (deptId) {
-      update.department_id = deptId;
+  else if (shouldClear("gender", r.gender)) update.gender = null;
+
+  if (!options.isDepartmentScoped) {
+    if (shouldSet("department_code", r.department_code)) {
+      const deptId = r.department_code ? deptByCode.get(r.department_code) : undefined;
+      if (deptId) {
+        update.department_id = deptId;
+      }
+    } else if (shouldClear("department_code", r.department_code)) {
+      update.department_id = null;
     }
   }
+
   if (shouldSet("district", r.district)) update.district = r.district!;
+  else if (shouldClear("district", r.district)) update.district = null;
+
   if (shouldSet("school", r.school)) update.school = r.school!;
+  else if (shouldClear("school", r.school)) update.school = null;
+
   if (shouldSet("z_score", r.z_score)) update.z_score = r.z_score!;
+  else if (shouldClear("z_score", r.z_score)) update.z_score = null;
+
   if (shouldSet("phone", r.phone)) update.phone = r.phone!;
+  else if (shouldClear("phone", r.phone)) update.phone = null;
+
   if (shouldSet("whatsapp", r.whatsapp)) update.whatsapp = r.whatsapp!;
+  else if (shouldClear("whatsapp", r.whatsapp)) update.whatsapp = null;
+
   if (shouldSet("email", r.email) && r.email !== null) update.email = r.email;
+  else if (shouldClear("email", r.email)) update.email = null;
+
   if (shouldSet("personal_email", r.personal_email)) {
     update.personal_email = r.personal_email!;
+  } else if (shouldClear("personal_email", r.personal_email)) {
+    update.personal_email = null;
   }
+
   if (shouldSet("address", r.address)) update.address = r.address!;
+  else if (shouldClear("address", r.address)) update.address = null;
+
   if (shouldSet("guardian_name", r.guardian_name)) {
     update.guardian_name = r.guardian_name!;
+  } else if (shouldClear("guardian_name", r.guardian_name)) {
+    update.guardian_name = null;
   }
+
   if (shouldSet("guardian_phone", r.guardian_phone)) {
     update.guardian_phone = r.guardian_phone!;
+  } else if (shouldClear("guardian_phone", r.guardian_phone)) {
+    update.guardian_phone = null;
   }
+
   if (options.statusProvided && shouldSet("status", r.status)) {
     update.status = r.status;
   }
 
-  // Safely merge ONLY non-empty incoming custom_fields keys without wiping existing keys
+  // Safely merge ONLY non-empty incoming custom_fields keys without wiping existing keys,
+  // and clear only custom:<key> explicitly listed in clearFields when incoming cell is empty.
   const incomingCustom = r.custom_fields ?? {};
   const nonEmptyCustom: Record<string, Json> = {};
   for (const [key, val] of Object.entries(incomingCustom)) {
@@ -176,11 +232,21 @@ function buildUpdatePayload(
       nonEmptyCustom[key] = val as Json;
     }
   }
-  if (Object.keys(nonEmptyCustom).length > 0) {
-    update.custom_fields = {
-      ...(existing.custom_fields ?? {}),
-      ...nonEmptyCustom,
-    };
+  const mergedCustom: Record<string, Json> = {
+    ...(existing.custom_fields ?? {}),
+    ...nonEmptyCustom,
+  };
+  let customChanged = Object.keys(nonEmptyCustom).length > 0;
+  for (const fieldKey of clearSet) {
+    if (!fieldKey.startsWith("custom:")) continue;
+    const customKey = fieldKey.slice("custom:".length);
+    if (!hasNonEmptyIncoming(incomingCustom[customKey]) && customKey in mergedCustom) {
+      delete mergedCustom[customKey];
+      customChanged = true;
+    }
+  }
+  if (customChanged) {
+    update.custom_fields = mergedCustom;
   }
 
   return update;
@@ -240,7 +306,10 @@ export async function POST(request: Request) {
     mappingName,
     customFields: requestedCustomFields,
     confirmOverwrite,
+    dryRun,
+    clearFields,
   } = parsedPayload.data;
+  const clearFieldsSet = new Set(clearFields);
 
   const supabase = await createClient();
   const [{ data: departments, error: deptError }, { data: customDefs, error: cfError }] =
@@ -561,6 +630,7 @@ export async function POST(request: Request) {
       {
         statusProvided: upd.statusProvided,
         isDepartmentScoped: Boolean(ctx.isDepartmentScoped),
+        clearFields: clearFieldsSet,
       }
     );
     if (Object.keys(updatePayload).length > 0) {
@@ -681,6 +751,24 @@ export async function POST(request: Request) {
             : "Failed to import student records. Any partial changes were rolled back.";
 
     return NextResponse.json({ error: clientMessage }, { status });
+  }
+
+  // 0. Dry-run mode: return exact counts & validation without mutating database
+  if (dryRun) {
+    const skippedExisting = confirmOverwrite
+      ? 0
+      : validation.duplicates.filter((d) => !d.inFile).length;
+    return NextResponse.json({
+      dryRun: true,
+      imported: validation.validRows.length,
+      updated: confirmOverwrite ? updateTasks.length : 0,
+      skippedExisting,
+      duplicates: validation.duplicates,
+      errors: validation.errors,
+      warnings: validation.warnings,
+      status: "dry_run",
+      nonDestructive: true,
+    });
   }
 
   // 1. Insert new student records in chunks with rollback tracking.

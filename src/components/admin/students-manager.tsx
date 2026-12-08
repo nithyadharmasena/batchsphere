@@ -50,7 +50,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { CsvImportWizard } from "@/components/admin/csv-import-wizard";
-import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
+import {
+  triggerFailureFeedback,
+  triggerSuccessFeedback,
+} from "@/components/ui/success-feedback";
 import type {
   Department,
   Student,
@@ -87,6 +90,7 @@ interface Props {
     > &
       Partial<Pick<StudentImportBatch, "updated_rows" | "status" | "mapping_name">>
   >;
+  canCreate?: boolean;
   canEdit: boolean;
   canImportExport: boolean;
   isDepartmentScoped?: boolean;
@@ -278,6 +282,7 @@ export function StudentsManager({
   districts: providedDistricts,
   genders: providedGenders,
   importHistory,
+  canCreate,
   canEdit,
   canImportExport,
   isDepartmentScoped = false,
@@ -294,9 +299,17 @@ export function StudentsManager({
   initialSortAsc = true,
 }: Props) {
   const router = useRouter();
+  const effectiveCanCreate = canCreate ?? canEdit;
   const isServerPaginated = typeof totalCount === "number";
   const lockedDepartmentId =
     isDepartmentScoped && assignedDepartmentId ? assignedDepartmentId : null;
+  const assignedDepartmentObj = React.useMemo(
+    () =>
+      lockedDepartmentId
+        ? departments.find((d) => d.id === lockedDepartmentId) ?? null
+        : null,
+    [departments, lockedDepartmentId]
+  );
 
   const [students, setStudents] = React.useState<Student[]>(initialStudents);
   const [search, setSearch] = React.useState(initialSearch);
@@ -786,11 +799,15 @@ export function StudentsManager({
         const fieldErrors = result?.details?.fieldErrors
           ? Object.values(result.details.fieldErrors).flat().filter(Boolean)
           : [];
-        toast.error(
+        const errorMessage =
           (typeof fieldErrors[0] === "string" && fieldErrors[0]) ||
-            result?.error ||
-            "Failed to save student record"
-        );
+          result?.error ||
+          "Failed to save student record";
+        toast.error(errorMessage);
+        triggerFailureFeedback({
+          title: editingStudent ? "Unable to Update Student" : "Unable to Register Student",
+          description: errorMessage,
+        });
         return;
       }
 
@@ -820,7 +837,13 @@ export function StudentsManager({
       });
       router.refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save student record");
+      const errorMessage =
+        err instanceof Error ? err.message : "Failed to save student record";
+      toast.error(errorMessage);
+      triggerFailureFeedback({
+        title: editingStudent ? "Unable to Update Student" : "Unable to Register Student",
+        description: errorMessage,
+      });
     } finally {
       setSaving(false);
     }
@@ -838,7 +861,12 @@ export function StudentsManager({
       });
       const result = await res.json().catch(() => null);
       if (!res.ok) {
-        toast.error(result?.error ?? "Failed to delete student");
+        const errorMessage = result?.error ?? "Failed to delete student";
+        toast.error(errorMessage);
+        triggerFailureFeedback({
+          title: "Unable to Delete Student",
+          description: errorMessage,
+        });
         return;
       }
       setStudents((prev) => prev.filter((item) => item.id !== targetStudent.id));
@@ -852,7 +880,13 @@ export function StudentsManager({
       });
       router.refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to delete student");
+      const errorMessage =
+        err instanceof Error ? err.message : "Failed to delete student";
+      toast.error(errorMessage);
+      triggerFailureFeedback({
+        title: "Unable to Delete Student",
+        description: errorMessage,
+      });
     } finally {
       setDeleting(false);
     }
@@ -908,20 +942,33 @@ export function StudentsManager({
 
       const result = await res.json();
       if (!res.ok) {
-        toast.error(result.error ?? "Import failed");
+        const errorMessage = result.error ?? "Import failed";
+        toast.error(errorMessage);
+        triggerFailureFeedback({
+          title: "Spreadsheet Import Failed",
+          description: errorMessage,
+        });
         return;
       }
 
       toast.success(
-        `Imported ${result.imported} students (${result.duplicates.length} duplicates, ${result.errors.length} errors)`
+        `Imported ${result.imported} students (${result.updated ?? 0} updated, ${result.duplicates.length} duplicates, ${result.errors.length} errors)`
       );
+      triggerSuccessFeedback({
+        title: "Spreadsheet Import Complete",
+        description: `${result.imported} inserted, ${result.updated ?? 0} updated.`,
+      });
       router.refresh();
     } catch (err) {
-      toast.error(
+      const errorMessage =
         err instanceof Error
           ? err.message
-          : "Failed to parse or import the selected file."
-      );
+          : "Failed to parse or import the selected file.";
+      toast.error(errorMessage);
+      triggerFailureFeedback({
+        title: "Spreadsheet Import Failed",
+        description: errorMessage,
+      });
     } finally {
       setImporting(false);
       if (quickFileInputRef.current) quickFileInputRef.current.value = "";
@@ -1004,7 +1051,7 @@ export function StudentsManager({
                 </>
               )}
 
-              {canEdit && (
+              {effectiveCanCreate && (
                 <Button type="button" size="sm" onClick={openCreateModal}>
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Student
                 </Button>
@@ -1238,12 +1285,15 @@ export function StudentsManager({
           ) : (
             paginated.map((s) => (
               <TableRow key={s.id}>
-                <TableCell className="whitespace-nowrap">
-                  <div className="font-mono text-xs font-medium">
+                <TableCell className="max-w-[180px]">
+                  <div
+                    className="truncate font-mono text-xs font-medium"
+                    title={s.registration_number}
+                  >
                     <HighlightMatch text={s.registration_number} query={search} />
                   </div>
                   {(s.student_id || s.index_number) && (
-                    <div className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                    <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
                       {s.student_id && (
                         <span>
                           ID: <HighlightMatch text={s.student_id} query={search} />
@@ -1258,7 +1308,7 @@ export function StudentsManager({
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="max-w-[240px]">
+                <TableCell className="max-w-[240px] min-w-0">
                   <div className="truncate font-medium" title={s.full_name}>
                     <HighlightMatch text={s.full_name} query={search} />
                   </div>
@@ -1276,7 +1326,7 @@ export function StudentsManager({
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="max-w-[230px]">
+                <TableCell className="max-w-[230px] min-w-0">
                   <div
                     className="truncate text-xs text-foreground"
                     title={s.email ?? undefined}
@@ -1289,15 +1339,21 @@ export function StudentsManager({
                     </div>
                   )}
                 </TableCell>
-                <TableCell className="max-w-[190px]">
-                  <div className="flex flex-wrap items-center gap-1.5">
+                <TableCell className="max-w-[190px] min-w-0">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                     {s.department?.code ? (
-                      <Badge variant="secondary">{s.department.code}</Badge>
+                      <Badge
+                        variant="secondary"
+                        className="max-w-full truncate"
+                        title={`${s.department.code} — ${s.department.name}`}
+                      >
+                        {s.department.code}
+                      </Badge>
                     ) : (
                       <span className="text-xs text-muted-foreground">—</span>
                     )}
                     {s.district && (
-                      <span className="truncate text-xs text-muted-foreground">
+                      <span className="min-w-0 truncate text-xs text-muted-foreground">
                         <HighlightMatch text={s.district} query={search} />
                       </span>
                     )}
@@ -1481,6 +1537,17 @@ export function StudentsManager({
           departments={departments}
           customFields={customFields}
           savedMappings={savedMappings}
+          importHistory={importHistory}
+          isDepartmentScoped={isDepartmentScoped}
+          assignedDepartment={
+            assignedDepartmentObj
+              ? {
+                  id: assignedDepartmentObj.id,
+                  code: assignedDepartmentObj.code,
+                  name: assignedDepartmentObj.name,
+                }
+              : null
+          }
           onImportSuccess={() => router.refresh()}
           open={importWizardOpen}
           onOpenChange={setImportWizardOpen}
@@ -1968,16 +2035,16 @@ export function StudentsManager({
           {detailStudent && (
             <>
               <DialogHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2 pr-6">
-                  <div>
-                    <DialogTitle>{detailStudent.full_name}</DialogTitle>
-                    <DialogDescription className="font-mono text-xs">
+                <div className="flex min-w-0 flex-wrap items-start justify-between gap-2 pr-6">
+                  <div className="min-w-0 flex-1">
+                    <DialogTitle className="break-words">{detailStudent.full_name}</DialogTitle>
+                    <DialogDescription className="break-words font-mono text-xs">
                       {detailStudent.registration_number}
                       {detailStudent.student_id ? ` · ${detailStudent.student_id}` : ""}
                       {detailStudent.index_number ? ` · Index ${detailStudent.index_number}` : ""}
                     </DialogDescription>
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                     <Badge className="capitalize">
                       {detailStudent.status.replace(/_/g, " ")}
                     </Badge>
@@ -1989,56 +2056,56 @@ export function StudentsManager({
               </DialogHeader>
 
               <div className="grid gap-4 text-xs sm:grid-cols-2">
-                <div className="space-y-2 rounded-lg border border-border/70 bg-card/50 p-3.5">
+                <div className="min-w-0 space-y-2 rounded-lg border border-border/70 bg-card/50 p-3.5">
                   <p className="font-semibold uppercase tracking-wider text-muted-foreground">
                     Identity & Academics
                   </p>
                   <dl className="space-y-1.5">
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Name w/ Initials</dt>
-                      <dd className="text-right font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Name w/ Initials</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">
                         {detailStudent.name_with_initials ?? "—"}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Good Name</dt>
-                      <dd className="text-right font-medium">{detailStudent.good_name ?? "—"}</dd>
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Good Name</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">{detailStudent.good_name ?? "—"}</dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">NIC</dt>
-                      <dd className="text-right font-mono font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">NIC</dt>
+                      <dd className="min-w-0 break-all text-right font-mono font-medium">
                         {detailStudent.nic_normalized ?? "—"}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Date of Birth</dt>
-                      <dd className="text-right font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Date of Birth</dt>
+                      <dd className="min-w-0 text-right font-medium">
                         {detailStudent.date_of_birth ?? "—"}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Gender</dt>
-                      <dd className="text-right font-medium">{detailStudent.gender ?? "—"}</dd>
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Gender</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">{detailStudent.gender ?? "—"}</dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Department</dt>
-                      <dd className="text-right font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Department</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">
                         {detailStudent.department
                           ? `${detailStudent.department.code} — ${detailStudent.department.name}`
                           : "Unassigned"}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">District</dt>
-                      <dd className="text-right font-medium">{detailStudent.district ?? "—"}</dd>
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">District</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">{detailStudent.district ?? "—"}</dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">School</dt>
-                      <dd className="text-right font-medium">{detailStudent.school ?? "—"}</dd>
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">School</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">{detailStudent.school ?? "—"}</dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Z-Score</dt>
-                      <dd className="text-right font-mono font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Z-Score</dt>
+                      <dd className="min-w-0 text-right font-mono font-medium">
                         {detailStudent.z_score !== null && detailStudent.z_score !== undefined
                           ? detailStudent.z_score
                           : "—"}
@@ -2047,46 +2114,46 @@ export function StudentsManager({
                   </dl>
                 </div>
 
-                <div className="space-y-2 rounded-lg border border-border/70 bg-card/50 p-3.5">
+                <div className="min-w-0 space-y-2 rounded-lg border border-border/70 bg-card/50 p-3.5">
                   <p className="font-semibold uppercase tracking-wider text-muted-foreground">
                     Contact & Guardian
                   </p>
                   <dl className="space-y-1.5">
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Uni Email</dt>
-                      <dd className="break-all text-right font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Uni Email</dt>
+                      <dd className="min-w-0 break-all text-right font-medium">
                         {detailStudent.email ?? "—"}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Personal Email</dt>
-                      <dd className="break-all text-right font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Personal Email</dt>
+                      <dd className="min-w-0 break-all text-right font-medium">
                         {detailStudent.personal_email ?? "—"}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Phone</dt>
-                      <dd className="text-right font-medium">{detailStudent.phone ?? "—"}</dd>
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Phone</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">{detailStudent.phone ?? "—"}</dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">WhatsApp</dt>
-                      <dd className="text-right font-medium">{detailStudent.whatsapp ?? "—"}</dd>
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">WhatsApp</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">{detailStudent.whatsapp ?? "—"}</dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Guardian</dt>
-                      <dd className="text-right font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Guardian</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">
                         {detailStudent.guardian_name ?? "—"}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Guardian Phone</dt>
-                      <dd className="text-right font-medium">
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Guardian Phone</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">
                         {detailStudent.guardian_phone ?? "—"}
                       </dd>
                     </div>
-                    <div className="flex justify-between gap-2">
-                      <dt className="text-muted-foreground">Address</dt>
-                      <dd className="text-right font-medium">{detailStudent.address ?? "—"}</dd>
+                    <div className="flex min-w-0 justify-between gap-2">
+                      <dt className="shrink-0 text-muted-foreground">Address</dt>
+                      <dd className="min-w-0 break-words text-right font-medium">{detailStudent.address ?? "—"}</dd>
                     </div>
                   </dl>
                 </div>

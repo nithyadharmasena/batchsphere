@@ -1,3 +1,4 @@
+import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
@@ -93,6 +94,19 @@ export async function PUT(request: Request) {
         ...patchChannels,
       },
     };
+  } else if (key === "portal_policy" && patchObj.portal_modules) {
+    const baseModules =
+      (baseObj.portal_modules as Record<string, unknown> | undefined) ?? {};
+    const patchModules =
+      (patchObj.portal_modules as Record<string, unknown> | undefined) ?? {};
+    mergedCandidate = {
+      ...baseObj,
+      ...patchObj,
+      portal_modules: {
+        ...baseModules,
+        ...patchModules,
+      },
+    };
   } else {
     mergedCandidate = {
       ...baseObj,
@@ -138,6 +152,14 @@ export async function PUT(request: Request) {
       );
     }
 
+    try {
+      revalidatePath("/", "layout");
+      revalidatePath("/portal", "layout");
+      revalidatePath("/admin", "layout");
+    } catch {
+      // Safe no-op outside Next.js static generation store (e.g. isolated unit tests).
+    }
+
     return NextResponse.json({ ok: true, setting: data });
   }
 
@@ -163,6 +185,14 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
     return NextResponse.json({ error: "Failed to save setting." }, { status: 500 });
+  }
+
+  try {
+    revalidatePath("/", "layout");
+    revalidatePath("/portal", "layout");
+    revalidatePath("/admin", "layout");
+  } catch {
+    // Safe no-op outside Next.js static generation store (e.g. isolated unit tests).
   }
 
   return NextResponse.json({ ok: true, setting: data });

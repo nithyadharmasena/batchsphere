@@ -2,7 +2,10 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import {
+  triggerFailureFeedback,
+  triggerSuccessFeedback,
+} from "@/components/ui/success-feedback";
 import { CheckCircle2, GitBranch, Globe, Play, Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -52,7 +55,11 @@ export function DeptSelectionManager({ cycles, allocations }: Props) {
     const trimmedTitle = title.trim();
     const deadlineMs = new Date(deadline).getTime();
     if (!trimmedTitle || !Number.isFinite(deadlineMs)) {
-      return toast.error("Please enter a valid cycle title and deadline.");
+      triggerFailureFeedback({
+        title: "Invalid selection cycle",
+        description: "Please enter a valid cycle title and deadline.",
+      });
+      return;
     }
     setCreating(true);
     try {
@@ -63,15 +70,24 @@ export function DeptSelectionManager({ cycles, allocations }: Props) {
         status: "open",
       });
       if (error) {
-        toast.error(error.message || "Failed to open selection cycle");
+        triggerFailureFeedback({
+          title: "Failed to open cycle",
+          description: error.message || "Could not create selection cycle.",
+        });
         return;
       }
-      toast.success("Selection cycle opened");
+      triggerSuccessFeedback({
+        title: "Selection cycle opened",
+        description: `${trimmedTitle} is now open for preferences.`,
+      });
       setTitle("");
       setDeadline("");
       router.refresh();
     } catch {
-      toast.error("Network error while opening selection cycle");
+      triggerFailureFeedback({
+        title: "Network error",
+        description: "Network error while opening selection cycle.",
+      });
     } finally {
       setCreating(false);
     }
@@ -88,19 +104,32 @@ export function DeptSelectionManager({ cycles, allocations }: Props) {
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        toast.error(data.error ?? "Operation failed");
+        triggerFailureFeedback({
+          title: "Allocation action failed",
+          description: data.error ?? "Operation failed.",
+        });
         return;
       }
-      toast.success(
-        action === "simulate"
-          ? "Draft allocation simulated (not published)"
-          : action === "approve"
-            ? "Allocation approved for publishing"
-            : "Department allocations published to students"
-      );
+      triggerSuccessFeedback({
+        title:
+          action === "simulate"
+            ? "Draft allocation simulated"
+            : action === "approve"
+              ? "Allocation approved"
+              : "Allocations published",
+        description:
+          action === "simulate"
+            ? "Draft allocation simulated (not published)."
+            : action === "approve"
+              ? "Allocation approved for publishing."
+              : "Department allocations published to students.",
+      });
       router.refresh();
     } catch {
-      toast.error("Network error while running allocation action");
+      triggerFailureFeedback({
+        title: "Network error",
+        description: "Network error while running allocation action.",
+      });
     } finally {
       setBusy(false);
     }
@@ -114,14 +143,14 @@ export function DeptSelectionManager({ cycles, allocations }: Props) {
           <CardDescription>Open a department preference submission window</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={createCycle} className="flex flex-wrap gap-3">
+          <form onSubmit={createCycle} className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
             <Input
               required
               aria-label="Selection cycle title"
               placeholder="Cycle Title (e.g. Batch 27 Specialization Selection)"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="min-w-[220px] flex-1"
+              className="min-w-0 w-full sm:min-w-[220px] sm:flex-1"
             />
             <Input
               required
@@ -156,7 +185,7 @@ export function DeptSelectionManager({ cycles, allocations }: Props) {
               <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle className="text-base">{c.title}</CardTitle>
+                    <CardTitle className="break-words text-base">{c.title}</CardTitle>
                     <Badge
                       variant={c.status === "published" ? "success" : "secondary"}
                       className="capitalize"

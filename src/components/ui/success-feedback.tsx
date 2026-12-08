@@ -392,11 +392,11 @@ export function SuccessFeedbackProvider() {
           )}
         </div>
 
-        <h2 className="text-base font-semibold tracking-tight text-foreground">
+        <h2 className="break-words text-base font-semibold leading-snug tracking-tight text-foreground">
           {activeFeedback.title}
         </h2>
         {activeFeedback.description && (
-          <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+          <p className="mt-1.5 break-words text-sm leading-relaxed text-muted-foreground">
             {activeFeedback.description}
           </p>
         )}

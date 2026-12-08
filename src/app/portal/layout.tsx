@@ -7,6 +7,7 @@ import {
 import { getAppBranding, getPortalPolicy } from "@/lib/settings";
 import { AppShell } from "@/components/layout/app-shell";
 import { PortalMaintenanceView } from "@/components/portal/maintenance-view";
+import { PortalContentGuard } from "@/components/portal/portal-content-guard";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +59,9 @@ export default async function PortalLayout({ children }: { children: React.React
       portalModules={portalPolicy.portal_modules}
       unreadNotifications={unreadCount}
     >
-      {children}
+      <PortalContentGuard enabled={Boolean(portalPolicy.enable_content_protection)}>
+        {children}
+      </PortalContentGuard>
     </AppShell>
   );
 }

@@ -44,6 +44,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTime } from "@/lib/utils";
+import type {
+  ResolvedAuditActorRoleDisplay,
+  ResolvedAuditRoleChangeTarget,
+} from "@/lib/audit";
 import type { AuditActorType, AuditStatus } from "@/types/database";
 
 export interface AuditLogRow {
@@ -62,6 +66,10 @@ export interface AuditLogRow {
   ip_address: string | null;
   user_agent: string | null;
   created_at: string;
+  actor_role_snapshot?: string | null;
+  department_scope_snapshot?: string | null;
+  resolved_actor_role?: ResolvedAuditActorRoleDisplay;
+  resolved_target_role?: ResolvedAuditRoleChangeTarget | null;
   actor?: { full_name?: string | null; email?: string | null } | null;
   student_actor?: {
     full_name?: string | null;
@@ -81,8 +89,18 @@ interface AuditLogsViewerProps {
   initialLogs: AuditLogRow[];
   initialPagination: AuditLogsPagination;
   isSuperAdmin: boolean;
+  initialCustomRoles?: string[];
   initialError?: string | null;
 }
+
+const STANDARD_ROLE_FILTERS = [
+  "Super Admin",
+  "Batch Admin",
+  "Department Representative",
+  "Student",
+  "System",
+  "Former Representative / Admin",
+];
 
 const STANDARD_CATEGORIES = [
   "general",
@@ -186,10 +204,12 @@ export function AuditLogsViewer({
   initialLogs,
   initialPagination,
   isSuperAdmin,
+  initialCustomRoles = [],
   initialError = null,
 }: AuditLogsViewerProps) {
   const [logs, setLogs] = React.useState<AuditLogRow[]>(initialLogs);
   const [pagination, setPagination] = React.useState<AuditLogsPagination>(initialPagination);
+  const [customRoles, setCustomRoles] = React.useState<string[]>(initialCustomRoles);
   const [loading, setLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(initialError);
 
@@ -198,6 +218,7 @@ export function AuditLogsViewer({
   const [category, setCategory] = React.useState("all");
   const [status, setStatus] = React.useState("all");
   const [actorType, setActorType] = React.useState("all");
+  const [roleFilter, setRoleFilter] = React.useState("all");
   const [fromDate, setFromDate] = React.useState("");
   const [toDate, setToDate] = React.useState("");
   const [page, setPage] = React.useState(initialPagination.page || 1);
@@ -224,6 +245,19 @@ export function AuditLogsViewer({
     return Array.from(set).sort();
   }, [isSuperAdmin, logs]);
 
+  const roleOptions = React.useMemo(() => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    for (const r of [...STANDARD_ROLE_FILTERS, ...customRoles]) {
+      const trimmed = r.trim();
+      if (trimmed && !seen.has(trimmed)) {
+        seen.add(trimmed);
+        options.push(trimmed);
+      }
+    }
+    return options;
+  }, [customRoles]);
+
   const fetchLogs = React.useCallback(
     async (signal?: AbortSignal) => {
       setLoading(true);
@@ -236,6 +270,7 @@ export function AuditLogsViewer({
         if (category !== "all") params.set("category", category);
         if (status !== "all") params.set("status", status);
         if (actorType !== "all") params.set("actorType", actorType);
+        if (roleFilter !== "all") params.set("role", roleFilter);
         if (fromDate) params.set("from", fromDate);
         if (toDate) params.set("to", toDate);
 
@@ -246,6 +281,7 @@ export function AuditLogsViewer({
         const body = (await res.json()) as {
           logs?: AuditLogRow[];
           pagination?: AuditLogsPagination;
+          meta?: { customRoles?: string[] };
           error?: string;
         };
 
@@ -256,6 +292,9 @@ export function AuditLogsViewer({
         setLogs(body.logs ?? []);
         if (body.pagination) {
           setPagination(body.pagination);
+        }
+        if (Array.isArray(body.meta?.customRoles)) {
+          setCustomRoles(body.meta.customRoles);
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
@@ -268,7 +307,7 @@ export function AuditLogsViewer({
         }
       }
     },
-    [page, initialPagination.limit, debouncedQuery, category, status, actorType, fromDate, toDate]
+    [page, initialPagination.limit, debouncedQuery, category, status, actorType, roleFilter, fromDate, toDate]
   );
 
   React.useEffect(() => {
@@ -286,6 +325,7 @@ export function AuditLogsViewer({
     category !== "all" ||
     status !== "all" ||
     actorType !== "all" ||
+    roleFilter !== "all" ||
     fromDate !== "" ||
     toDate !== "";
 
@@ -295,6 +335,7 @@ export function AuditLogsViewer({
     setCategory("all");
     setStatus("all");
     setActorType("all");
+    setRoleFilter("all");
     setFromDate("");
     setToDate("");
     setPage(1);
@@ -342,7 +383,7 @@ export function AuditLogsViewer({
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-6">
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-7">
             <div className="relative lg:col-span-2">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -417,6 +458,26 @@ export function AuditLogsViewer({
                 <SelectItem value="admin">Admin</SelectItem>
                 <SelectItem value="student">Student</SelectItem>
                 <SelectItem value="system">System</SelectItem>
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={roleFilter}
+              onValueChange={(val) => {
+                setRoleFilter(val);
+                setPage(1);
+              }}
+            >
+              <SelectTrigger aria-label="Filter by historical role">
+                <SelectValue placeholder="Role Snapshot" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Roles</SelectItem>
+                {roleOptions.map((roleName) => (
+                  <SelectItem key={roleName} value={roleName}>
+                    {roleName}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
 
@@ -538,18 +599,48 @@ export function AuditLogsViewer({
                       {formatDateTime(log.created_at)}
                     </TableCell>
                     <TableCell>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <ActorTypeBadge actorType={log.actor_type} />
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-medium leading-tight">
-                            {actorInfo.primary}
-                          </p>
-                          {actorInfo.secondary && (
-                            <p className="truncate text-xs text-muted-foreground">
-                              {actorInfo.secondary}
+                      <div className="flex flex-col gap-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <ActorTypeBadge actorType={log.actor_type} />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-medium leading-tight">
+                              {actorInfo.primary}
                             </p>
-                          )}
+                            {actorInfo.secondary && (
+                              <p className="truncate text-xs text-muted-foreground">
+                                {actorInfo.secondary}
+                              </p>
+                            )}
+                          </div>
                         </div>
+                        {log.resolved_actor_role && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] font-medium"
+                              title={
+                                log.resolved_actor_role.isFallback
+                                  ? `Resolved via fallback (${log.resolved_actor_role.source.replace(/_/g, " ")})`
+                                  : `Historical role snapshot: ${log.resolved_actor_role.roleLabel}`
+                              }
+                            >
+                              {log.resolved_actor_role.primaryRoleBadge}
+                              {log.resolved_actor_role.additionalRoles.length > 0
+                                ? ` +${log.resolved_actor_role.additionalRoles.length}`
+                                : ""}
+                            </Badge>
+                            {log.resolved_actor_role.departmentShortLabel && (
+                              <Badge variant="secondary" className="text-[10px]">
+                                {log.resolved_actor_role.departmentShortLabel}
+                              </Badge>
+                            )}
+                            {log.resolved_actor_role.isFallback && (
+                              <span className="text-[10px] text-muted-foreground">
+                                (Legacy)
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
@@ -567,6 +658,18 @@ export function AuditLogsViewer({
                           ({log.entity_id.slice(0, 8)})
                         </span>
                       ) : null}
+                      {log.resolved_target_role && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
+                          <span className="font-medium text-foreground">
+                            {log.resolved_target_role.targetRoleLabel}
+                          </span>
+                          {log.resolved_target_role.targetDepartmentScope && (
+                            <span className="text-muted-foreground">
+                              · {log.resolved_target_role.targetDepartmentScope}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
                       <StatusPill status={log.status} />
@@ -662,7 +765,66 @@ export function AuditLogsViewer({
                     {selectedLog.ip_address || "Not recorded"}
                   </span>
                 </div>
+                {selectedLog.resolved_actor_role && (
+                  <>
+                    <div>
+                      <span className="block text-muted-foreground">
+                        Historical Role Snapshot
+                      </span>
+                      <span className="mt-1 block font-medium text-foreground">
+                        {selectedLog.resolved_actor_role.roleLabel}
+                        {selectedLog.resolved_actor_role.isFallback && (
+                          <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                            (Legacy fallback)
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-muted-foreground">Department Scope</span>
+                      <span className="mt-1 block font-medium text-foreground">
+                        {selectedLog.resolved_actor_role.departmentScope || "Not scoped"}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
+
+              {selectedLog.resolved_target_role && (
+                <div className="grid gap-2 rounded-md border bg-muted/20 p-3 sm:grid-cols-2">
+                  <div>
+                    <span className="block text-muted-foreground">Target Role</span>
+                    <span className="mt-1 block font-medium text-foreground">
+                      {selectedLog.resolved_target_role.targetRoleLabel}
+                      {selectedLog.resolved_target_role.isDeletedRoleAction && " (Deleted)"}
+                    </span>
+                  </div>
+                  {selectedLog.resolved_target_role.previousRoleLabel && (
+                    <div>
+                      <span className="block text-muted-foreground">Previous Role Name</span>
+                      <span className="mt-1 block font-medium text-foreground">
+                        {selectedLog.resolved_target_role.previousRoleLabel}
+                      </span>
+                    </div>
+                  )}
+                  {selectedLog.resolved_target_role.targetDepartmentScope && (
+                    <div>
+                      <span className="block text-muted-foreground">Target Department</span>
+                      <span className="mt-1 block font-medium text-foreground">
+                        {selectedLog.resolved_target_role.targetDepartmentScope}
+                      </span>
+                    </div>
+                  )}
+                  {selectedLog.resolved_target_role.permissionKey && (
+                    <div>
+                      <span className="block text-muted-foreground">Permission Key</span>
+                      <span className="mt-1 block font-mono text-foreground">
+                        {selectedLog.resolved_target_role.permissionKey}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {selectedLog.user_agent && (
                 <div className="space-y-1">

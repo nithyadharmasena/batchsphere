@@ -132,7 +132,9 @@ export function ThemeToggle({ className, mode, resolveNextTheme }: ThemeTogglePr
 
               <DropdownMenu.RadioGroup
                 value={palette}
-                onValueChange={(value) => setPalette(value as ThemeId)}
+                onValueChange={(value) =>
+                  setPalette(value as ThemeId, { userOverride: true })
+                }
               >
                 {availableThemes.map((themeId) => {
                   const def = getThemeDefinition(themeId);

@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { hasPermission, requirePermission } from "@/lib/auth/permissions";
 import { getSystemSettings } from "@/lib/settings";
+import { mergeHolidaysWithBuiltIn } from "@/lib/calendar/sri-lanka-holidays";
+import type { PublicHoliday } from "@/types/database";
 import {
   aggregateCoordinationCalendarItems,
   extractEligibleRepresentatives,
@@ -56,6 +58,11 @@ export default async function AdminCoordinationCalendarPage() {
     .order("created_at", { ascending: false })
     .limit(200);
 
+  const holidaysQuery = supabase
+    .from("public_holidays")
+    .select("*")
+    .order("holiday_date", { ascending: true });
+
   if (ctx.isDepartmentScoped && ctx.assignedDepartmentId) {
     const deptId = ctx.assignedDepartmentId;
     eventsQuery.or(
@@ -82,6 +89,7 @@ export default async function AdminCoordinationCalendarPage() {
     tasksRes,
     { data: userRoles, error: rolesErr },
     documentsRes,
+    holidaysRes,
   ] = await Promise.all([
     getSystemSettings().catch(() => null),
     supabase
@@ -110,7 +118,14 @@ export default async function AdminCoordinationCalendarPage() {
     unassignedDeptRep
       ? Promise.resolve({ data: [], error: null })
       : documentsQuery,
+    holidaysQuery,
   ]);
+
+  const holidays = mergeHolidaysWithBuiltIn(
+    (holidaysRes.error ? [] : holidaysRes.data ?? []) as PublicHoliday[],
+    undefined,
+    { onlyEnabled: false }
+  );
 
   const timeZone = settings?.system_preferences.timezone || "Asia/Colombo";
   const hasError = Boolean(
@@ -198,6 +213,7 @@ export default async function AdminCoordinationCalendarPage() {
         canManageEvents={canManageEvents && !unassignedDeptRep}
         canSendNotifications={canSendNotifications && !unassignedDeptRep}
         items={items}
+        holidays={holidays}
         representatives={representatives}
         documents={documentOptions}
         departments={departmentOptions}

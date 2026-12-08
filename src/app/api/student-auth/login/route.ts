@@ -3,6 +3,7 @@ import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { recordAuditLog } from "@/lib/audit";
 import { escapeLikePattern } from "@/lib/auth/redirects";
+import { getPortalPolicy, resolveStudentLandingPath } from "@/lib/settings";
 import {
   constantTimeEqual,
   createStudentSession,
@@ -190,8 +191,11 @@ export async function POST(request: Request) {
       userAgent,
     });
 
+    const portalPolicy = await getPortalPolicy();
+    const redirectTo = resolveStudentLandingPath(portalPolicy);
+
     const response = NextResponse.json(
-      { ok: true, redirectTo: "/portal" },
+      { ok: true, redirectTo },
       { status: 200, headers: { "Cache-Control": "no-store" } }
     );
 

@@ -56,13 +56,27 @@ import type {
   CustomFieldType,
   Department,
   StudentCustomFieldDefinition,
+  StudentImportBatch,
   StudentImportMapping,
 } from "@/types/database";
+
+export type CsvImportHistoryItem = Pick<
+  StudentImportBatch,
+  | "id"
+  | "filename"
+  | "total_rows"
+  | "imported_rows"
+  | "duplicate_rows"
+  | "error_rows"
+  | "created_at"
+> &
+  Partial<Pick<StudentImportBatch, "updated_rows" | "status" | "mapping_name">>;
 
 export interface CsvImportWizardProps {
   departments: Department[];
   customFields: StudentCustomFieldDefinition[];
   savedMappings: StudentImportMapping[];
+  importHistory?: CsvImportHistoryItem[];
   onImportSuccess: () => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -156,6 +170,7 @@ export function CsvImportWizard({
   departments,
   customFields: initialCustomFields,
   savedMappings: initialSavedMappings,
+  importHistory: _importHistory,
   onImportSuccess,
   open,
   onOpenChange,

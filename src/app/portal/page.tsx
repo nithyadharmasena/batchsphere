@@ -209,22 +209,22 @@ export default async function PortalDashboardPage() {
   const studentDept = student?.department as unknown as { code?: string; name?: string } | null;
 
   return (
-    <div className="aurora-page-enter space-y-6">
+    <div className="aurora-page-enter min-w-0 space-y-6">
       <div className="glass-surface relative overflow-hidden rounded-xl border p-5 sm:p-6">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-aurora-cyan/60 to-transparent"
         />
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-[11px] font-medium text-aurora-violet dark:text-aurora-cyan">
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
               Student Portal
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
               Welcome back, {ctx.fullName}
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="break-words text-sm text-muted-foreground">
               {student
                 ? `${student.registration_number} · ${studentDept?.name ?? "General Batch"}`
                 : "Student Portal Overview"}
@@ -282,23 +282,27 @@ export default async function PortalDashboardPage() {
       )}
 
       {stats.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {stats.map((stat) => {
             const Icon = stat.icon;
             return (
-              <Link key={stat.label} href={stat.href} className="group block rounded-xl aurora-ring">
+              <Link
+                key={stat.label}
+                href={stat.href}
+                className="group block min-w-0 rounded-xl aurora-ring"
+              >
                 <Card
                   className={cn(
-                    "glass-surface h-full rounded-xl transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-elevated",
+                    "glass-surface flex h-full min-w-0 flex-col justify-between rounded-xl transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-elevated",
                     stat.glowClass
                   )}
                 >
-                  <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
-                    <div className="space-y-1">
-                      <CardDescription className="text-xs font-medium text-muted-foreground">
+                  <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 pb-3">
+                    <div className="min-w-0 space-y-1">
+                      <CardDescription className="line-clamp-2 break-words text-xs font-medium text-muted-foreground">
                         {stat.label}
                       </CardDescription>
-                      <div className="text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                      <div className="break-words text-2xl font-bold tracking-tight tabular-nums text-foreground sm:text-3xl">
                         {stat.value}
                       </div>
                     </div>
@@ -311,10 +315,10 @@ export default async function PortalDashboardPage() {
                       <Icon className="h-4 w-4" aria-hidden="true" />
                     </div>
                   </CardHeader>
-                  <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
-                    <span>{stat.subtitle}</span>
+                  <CardContent className="flex items-center justify-between gap-2 pt-0 text-xs text-muted-foreground">
+                    <span className="line-clamp-2 min-w-0 break-words">{stat.subtitle}</span>
                     <ArrowUpRight
-                      className="h-3.5 w-3.5 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
+                      className="h-3.5 w-3.5 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100"
                       aria-hidden="true"
                     />
                   </CardContent>
@@ -326,19 +330,19 @@ export default async function PortalDashboardPage() {
       )}
 
       {showAcademics && (currentYear || activeSemester || scheduleEvents.length > 0 || scheduleTasks.length > 0) && (
-        <Card className="glass-surface rounded-xl">
+        <Card className="glass-surface min-w-0 rounded-xl">
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-start gap-2.5">
               <CalendarDays
-                className="h-4 w-4 text-aurora-violet dark:text-aurora-cyan"
+                className="mt-0.5 h-4 w-4 shrink-0 text-aurora-violet dark:text-aurora-cyan"
                 aria-hidden="true"
               />
-              <div>
-                <CardTitle className="text-base">
-                  Academic Calendar & Schedule
+              <div className="min-w-0">
+                <CardTitle className="break-words text-base">
+                  Academic Calendar &amp; Schedule
                   {studentDept?.code ? ` · ${studentDept.code}` : ""}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="break-words">
                   {currentYear
                     ? `${currentYear.name}${activeSemester ? ` — ${activeSemester.name}` : ""}`
                     : activeSemester
@@ -349,30 +353,32 @@ export default async function PortalDashboardPage() {
             </div>
             <Link
               href="/portal/academics"
-              className="inline-flex items-center gap-1 rounded text-xs font-medium text-primary hover:underline aurora-ring"
+              className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-primary hover:underline aurora-ring"
             >
               Full Schedule <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
             </Link>
           </CardHeader>
-          <CardContent className="grid gap-4 pt-4 md:grid-cols-2">
-            <div className="space-y-2">
+          <CardContent className="grid grid-cols-1 gap-4 pt-4 md:grid-cols-2">
+            <div className="min-w-0 space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Term Window
               </p>
               {activeSemester ? (
-                <div className="rounded-lg border border-border/70 bg-background/50 p-3 text-sm">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium">{activeSemester.name}</span>
-                    <Badge variant="secondary">Semester {activeSemester.semester_number}</Badge>
+                <div className="min-w-0 rounded-lg border border-border/70 bg-background/50 p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="break-words font-medium">{activeSemester.name}</span>
+                    <Badge variant="secondary" className="shrink-0">
+                      Semester {activeSemester.semester_number}
+                    </Badge>
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 break-words text-xs text-muted-foreground">
                     {formatDate(activeSemester.start_date)} — {formatDate(activeSemester.end_date)}
                   </p>
                 </div>
               ) : currentYear ? (
-                <div className="rounded-lg border border-border/70 bg-background/50 p-3 text-sm">
-                  <p className="font-medium">{currentYear.name}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                <div className="min-w-0 rounded-lg border border-border/70 bg-background/50 p-3 text-sm">
+                  <p className="break-words font-medium">{currentYear.name}</p>
+                  <p className="mt-1 break-words text-xs text-muted-foreground">
                     {formatDate(currentYear.start_date)} — {formatDate(currentYear.end_date)}
                   </p>
                 </div>
@@ -382,9 +388,9 @@ export default async function PortalDashboardPage() {
                 </p>
               )}
             </div>
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Next Deadlines & Sessions
+                Next Deadlines &amp; Sessions
               </p>
               {scheduleEvents.length === 0 && scheduleTasks.length === 0 ? (
                 <p className="text-xs text-muted-foreground">
@@ -395,9 +401,11 @@ export default async function PortalDashboardPage() {
                   {scheduleEvents.map((ev) => (
                     <div
                       key={`sched-ev-${ev.id}`}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/40 px-3 py-2 text-xs"
+                      className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border/60 bg-background/40 px-3 py-2 text-xs"
                     >
-                      <span className="truncate font-medium">{ev.title}</span>
+                      <span className="line-clamp-2 min-w-0 flex-1 break-words font-medium">
+                        {ev.title}
+                      </span>
                       <span className="shrink-0 text-muted-foreground">
                         {formatDateTime(ev.start_time)}
                       </span>
@@ -406,9 +414,11 @@ export default async function PortalDashboardPage() {
                   {scheduleTasks.map((t) => (
                     <div
                       key={`sched-task-${t.id}`}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/40 px-3 py-2 text-xs"
+                      className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-border/60 bg-background/40 px-3 py-2 text-xs"
                     >
-                      <span className="truncate font-medium">{t.title}</span>
+                      <span className="line-clamp-2 min-w-0 flex-1 break-words font-medium">
+                        {t.title}
+                      </span>
                       <span className="shrink-0 text-muted-foreground">
                         {t.due_date ? formatDateTime(t.due_date) : "Open deadline"}
                       </span>
@@ -422,21 +432,21 @@ export default async function PortalDashboardPage() {
       )}
 
       {(showAnnouncements || showEvents) && (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           {showAnnouncements && (
-            <Card className="glass-surface rounded-xl">
-              <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-4">
-                <CardTitle className="text-base">Latest Announcements</CardTitle>
+            <Card className="glass-surface min-w-0 rounded-xl">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
+                <CardTitle className="break-words text-base">Latest Announcements</CardTitle>
                 <Link
                   href="/portal/announcements"
-                  className="inline-flex items-center gap-1 rounded text-xs font-medium text-primary hover:underline aurora-ring"
+                  className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-primary hover:underline aurora-ring"
                 >
                   View all <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                 </Link>
               </CardHeader>
               <CardContent className="space-y-3 pt-4">
                 {announcements.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 py-8 text-center">
+                  <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 px-4 py-8 text-center">
                     <Megaphone className="mb-2 h-5 w-5 text-muted-foreground/60" aria-hidden="true" />
                     <p className="text-sm font-medium text-foreground">You&apos;re all caught up!</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
@@ -447,10 +457,10 @@ export default async function PortalDashboardPage() {
                   announcements.map((a) => (
                     <div
                       key={a.id}
-                      className="flex items-center justify-between gap-3 border-b border-border/60 pb-2.5 last:border-0 last:pb-0"
+                      className="flex items-start justify-between gap-3 border-b border-border/60 pb-2.5 last:border-0 last:pb-0"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{a.title}</p>
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="line-clamp-2 break-words text-sm font-medium">{a.title}</p>
                         <p className="text-xs text-muted-foreground">
                           {formatDateTime(a.published_at)}
                         </p>
@@ -475,19 +485,21 @@ export default async function PortalDashboardPage() {
           )}
 
           {showEvents && (
-            <Card className="glass-surface rounded-xl">
-              <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-4">
-                <CardTitle className="text-base">Upcoming Events & Deadlines</CardTitle>
+            <Card className="glass-surface min-w-0 rounded-xl">
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-4">
+                <CardTitle className="break-words text-base">
+                  Upcoming Events &amp; Deadlines
+                </CardTitle>
                 <Link
                   href="/portal/events"
-                  className="inline-flex items-center gap-1 rounded text-xs font-medium text-primary hover:underline aurora-ring"
+                  className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-primary hover:underline aurora-ring"
                 >
                   View all <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
                 </Link>
               </CardHeader>
               <CardContent className="space-y-3 pt-4">
                 {events.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 py-8 text-center">
+                  <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 px-4 py-8 text-center">
                     <Calendar className="mb-2 h-5 w-5 text-muted-foreground/60" aria-hidden="true" />
                     <p className="text-sm font-medium text-foreground">No upcoming events scheduled</p>
                     <p className="mt-0.5 text-xs text-muted-foreground">
@@ -498,11 +510,11 @@ export default async function PortalDashboardPage() {
                   events.map((e) => (
                     <div
                       key={e.id}
-                      className="flex items-center justify-between gap-3 border-b border-border/60 pb-2.5 last:border-0 last:pb-0"
+                      className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 border-b border-border/60 pb-2.5 last:border-0 last:pb-0"
                     >
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{e.title}</p>
-                        <p className="truncate text-xs text-muted-foreground">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="line-clamp-2 break-words text-sm font-medium">{e.title}</p>
+                        <p className="line-clamp-2 break-words text-xs text-muted-foreground">
                           {e.location ?? "Online / TBA"}
                         </p>
                       </div>

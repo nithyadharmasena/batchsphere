@@ -12,11 +12,18 @@ import {
   ChevronRight,
   Clock,
   ExternalLink,
+  Eye,
+  EyeOff,
   FileText,
+  Flag,
   MapPin,
+  Moon,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
+  Sparkles,
+  Trash2,
   UserCheck,
   X,
 } from "lucide-react";
@@ -46,6 +53,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
 import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
+import { SUPPORTED_OFFICIAL_HOLIDAY_YEARS } from "@/lib/calendar/sri-lanka-holidays";
+import type { HolidayCategory, PublicHoliday } from "@/types/database";
 import { cn } from "@/lib/utils";
 
 type CalendarView = "month" | "week" | "day" | "agenda";
@@ -118,6 +127,7 @@ interface Props {
   canManageEvents: boolean;
   canSendNotifications: boolean;
   items: CalendarItem[];
+  holidays?: PublicHoliday[];
   representatives: RepresentativeOption[];
   documents: DocumentAttachmentOption[];
   departments?: DepartmentOption[];
@@ -125,11 +135,20 @@ interface Props {
   assignedDepartment?: DepartmentOption | null;
 }
 
+const HOLIDAY_CATEGORY_LABELS: Record<HolidayCategory, string> = {
+  poya: "Full Moon Poya",
+  public: "Public Holiday",
+  bank: "Bank Holiday",
+  mercantile: "Mercantile Holiday",
+  special: "Special Holiday",
+};
+
 export function CoordinationCalendarClient({
   timeZone,
   canManageEvents,
   canSendNotifications,
   items,
+  holidays = [],
   representatives,
   documents,
   departments = [],
@@ -149,8 +168,29 @@ export function CoordinationCalendarClient({
   const [statusPill, setStatusPill] = React.useState<StatusPillFilter>("all");
 
   const [selectedItem, setSelectedItem] = React.useState<CalendarItem | null>(null);
+  const [selectedDateKey, setSelectedDateKey] = React.useState<string | null>(null);
+  const [showHolidays, setShowHolidays] = React.useState(true);
+  const [holidaysList, setHolidaysList] = React.useState<PublicHoliday[]>(holidays);
   const [notifiedKeys, setNotifiedKeys] = React.useState<Set<string>>(() => new Set());
   const [sendingReminder, setSendingReminder] = React.useState(false);
+  const [deletingEventId, setDeletingEventId] = React.useState<string | null>(null);
+
+  const [holidayManagerOpen, setHolidayManagerOpen] = React.useState(false);
+  const [holidayFormOpen, setHolidayFormOpen] = React.useState(false);
+  const [editingHoliday, setEditingHoliday] = React.useState<PublicHoliday | null>(null);
+  const [holidayDate, setHolidayDate] = React.useState("");
+  const [holidayNameEn, setHolidayNameEn] = React.useState("");
+  const [holidayNameSi, setHolidayNameSi] = React.useState("");
+  const [holidayNameTa, setHolidayNameTa] = React.useState("");
+  const [holidayCategory, setHolidayCategory] = React.useState<HolidayCategory>("public");
+  const [holidayIsPoya, setHolidayIsPoya] = React.useState(false);
+  const [holidayNotes, setHolidayNotes] = React.useState("");
+  const [savingHoliday, setSavingHoliday] = React.useState(false);
+  const [syncingYear, setSyncingYear] = React.useState<number | null>(null);
+
+  React.useEffect(() => {
+    setHolidaysList(holidays);
+  }, [holidays]);
 
   const [formOpen, setFormOpen] = React.useState(false);
   const [editingEventId, setEditingEventId] = React.useState<string | null>(null);
@@ -226,6 +266,23 @@ export function CoordinationCalendarClient({
     }
     return map;
   }, [filteredItems]);
+
+  const holidaysByDateKey = React.useMemo(() => {
+    const map = new Map<string, PublicHoliday[]>();
+    if (!showHolidays) return map;
+    const q = searchQuery.trim().toLowerCase();
+    for (const h of holidaysList) {
+      if (h.is_enabled === false) continue;
+      if (q) {
+        const hay = `${h.name_en} ${h.name_si ?? ""} ${h.name_ta ?? ""} ${h.notes ?? ""} ${h.category}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      const list = map.get(h.holiday_date) ?? [];
+      list.push(h);
+      map.set(h.holiday_date, list);
+    }
+    return map;
+  }, [holidaysList, showHolidays, searchQuery]);
 
   const overdueCount = React.useMemo(() => items.filter((i) => i.isOverdue).length, [items]);
   const dueSoonCount = React.useMemo(() => items.filter((i) => i.isDueSoon).length, [items]);

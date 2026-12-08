@@ -5,12 +5,17 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
+  CalendarRange,
   CheckCircle2,
+  GraduationCap,
   Lock,
   Pencil,
   Plus,
   Power,
   Search,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,6 +30,17 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
+import {
+  SEMESTER_STATUS_OPTIONS,
+  computeStandardSemesterDates,
+  formatStandardSemesterName,
+  groupSemestersByYear,
+  isCommonFoundationSemester,
+  resolveModuleDefaultScope,
+  sortSemestersAsc,
+} from "@/lib/academics/semesters";
+import { DEFAULT_GRADING_SCALE } from "@/lib/academics/gpa";
+import type { GradeRule, ModuleType, SemesterStatus } from "@/types/database";
 
 export interface AcademicYearItem {
   id: string;
@@ -36,9 +52,13 @@ export interface AcademicYearItem {
 
 export interface SemesterItem {
   id: string;
+  academic_year_id?: string;
   name: string;
   semester_number: number;
+  start_date?: string;
+  end_date?: string;
   is_current: boolean;
+  status?: SemesterStatus;
 }
 
 export interface DepartmentItem {
@@ -57,9 +77,22 @@ export interface ModuleItem {
   title: string;
   credits: number;
   semester_id: string | null;
+  semester_number?: number | null;
+  academic_year_id?: string | null;
   department_id: string | null;
+  is_common?: boolean;
   is_core: boolean;
+  module_type?: ModuleType;
+  counts_toward_gpa?: boolean;
+  is_archived?: boolean;
   description: string;
+}
+
+export interface GradingScaleItem {
+  id: string;
+  name: string;
+  is_default: boolean;
+  scale_rules: GradeRule[];
 }
 
 interface AssignedDepartmentInfo {
@@ -73,6 +106,7 @@ interface Props {
   semesters: SemesterItem[];
   departments: DepartmentItem[];
   modules: ModuleItem[];
+  gradingScales?: GradingScaleItem[];
   isDepartmentScoped?: boolean;
   assignedDepartment?: AssignedDepartmentInfo | null;
 }
@@ -81,16 +115,24 @@ type SubmittingKind =
   | "department"
   | "module"
   | "academic_year"
+  | "semester"
+  | "seed_semesters"
+  | "grading_scale"
   | "edit_department"
   | "edit_module"
   | "edit_academic_year"
+  | "edit_semester"
+  | "edit_grading_scale"
   | "toggle_department"
+  | "toggle_archive_module"
   | "set_current_year"
+  | "set_current_semester"
+  | "set_default_scale"
   | "delete"
   | null;
 
 interface DeleteTarget {
-  kind: "department" | "module" | "academic_year";
+  kind: "department" | "module" | "academic_year" | "semester" | "grading_scale";
   id: string;
   label: string;
   isActive?: boolean;
@@ -110,13 +152,23 @@ export function AcademicsManager({
   semesters,
   departments,
   modules,
+  gradingScales = [],
   isDepartmentScoped = false,
   assignedDepartment = null,
 }: Props) {
   const router = useRouter();
+  const sortedSemesters = React.useMemo(() => sortSemestersAsc(semesters), [semesters]);
+  const semesterGroups = React.useMemo(
+    () => groupSemestersByYear(sortedSemesters),
+    [sortedSemesters]
+  );
   const defaultSemesterId = React.useMemo(
-    () => semesters.find((s) => s.is_current)?.id ?? semesters[0]?.id ?? "",
-    [semesters]
+    () => sortedSemesters.find((s) => s.is_current)?.id ?? sortedSemesters[0]?.id ?? "",
+    [sortedSemesters]
+  );
+  const currentAcademicYear = React.useMemo(
+    () => academicYears.find((y) => y.is_current) ?? academicYears[0] ?? null,
+    [academicYears]
   );
 
   const lockedDepartmentId = isDepartmentScoped ? assignedDepartment?.id ?? "" : "";
@@ -127,8 +179,12 @@ export function AcademicsManager({
     [departments]
   );
   const semesterMap = React.useMemo(
-    () => new Map(semesters.map((s) => [s.id, s])),
-    [semesters]
+    () => new Map(sortedSemesters.map((s) => [s.id, s])),
+    [sortedSemesters]
+  );
+  const academicYearMap = React.useMemo(
+    () => new Map(academicYears.map((y) => [y.id, y])),
+    [academicYears]
   );
 
   // Create form state
@@ -137,19 +193,51 @@ export function AcademicsManager({
   const [deptCap, setDeptCap] = React.useState("60");
   const [deptHod, setDeptHod] = React.useState("");
 
+  const initialSemMeta = sortedSemesters.find((s) => s.id === defaultSemesterId);
+  const initialScope = resolveModuleDefaultScope(initialSemMeta?.semester_number ?? 1);
+
   const [modCode, setModCode] = React.useState("");
   const [modTitle, setModTitle] = React.useState("");
   const [modCredits, setModCredits] = React.useState("3");
   const [modSemesterId, setModSemesterId] = React.useState(defaultSemesterId);
+  const [modAcademicYearId, setModAcademicYearId] = React.useState(
+    initialSemMeta?.academic_year_id ?? currentAcademicYear?.id ?? ""
+  );
   const [modDepartmentId, setModDepartmentId] = React.useState(lockedDepartmentId);
-  const [modIsCore, setModIsCore] = React.useState(true);
+  const [modIsCommon, setModIsCommon] = React.useState(
+    isDepartmentScoped ? false : initialScope.defaultIsCommon
+  );
+  const [modType, setModType] = React.useState<ModuleType>("core");
+  const [modCountsTowardGpa, setModCountsTowardGpa] = React.useState(true);
   const [modSearch, setModSearch] = React.useState("");
   const [modFilterDeptId, setModFilterDeptId] = React.useState("all");
+  const [modFilterSemId, setModFilterSemId] = React.useState("all");
+  const [modShowArchived, setModShowArchived] = React.useState(false);
 
   const [yearName, setYearName] = React.useState("");
   const [yearStart, setYearStart] = React.useState("");
   const [yearEnd, setYearEnd] = React.useState("");
   const [yearIsCurrent, setYearIsCurrent] = React.useState(academicYears.length === 0);
+
+  // Semester create form state
+  const defaultNextSemNumber = React.useMemo(() => {
+    const used = new Set(sortedSemesters.map((s) => s.semester_number));
+    for (let n = 1; n <= 12; n++) {
+      if (!used.has(n)) return n;
+    }
+    return 9;
+  }, [sortedSemesters]);
+  const [semYearId, setSemYearId] = React.useState(currentAcademicYear?.id ?? "");
+  const [semNumber, setSemNumber] = React.useState(String(defaultNextSemNumber));
+  const [semName, setSemName] = React.useState(formatStandardSemesterName(defaultNextSemNumber));
+  const initialSemDates = computeStandardSemesterDates(
+    currentAcademicYear?.start_date,
+    defaultNextSemNumber
+  );
+  const [semStart, setSemStart] = React.useState(initialSemDates.start_date);
+  const [semEnd, setSemEnd] = React.useState(initialSemDates.end_date);
+  const [semStatus, setSemStatus] = React.useState<SemesterStatus>("planned");
+  const [semIsCurrent, setSemIsCurrent] = React.useState(false);
 
   const [submittingKind, setSubmittingKind] = React.useState<SubmittingKind>(null);
 
@@ -168,8 +256,12 @@ export function AcademicsManager({
   const [editModTitle, setEditModTitle] = React.useState("");
   const [editModCredits, setEditModCredits] = React.useState("3");
   const [editModSemesterId, setEditModSemesterId] = React.useState("");
+  const [editModAcademicYearId, setEditModAcademicYearId] = React.useState("");
   const [editModDepartmentId, setEditModDepartmentId] = React.useState("");
-  const [editModIsCore, setEditModIsCore] = React.useState(true);
+  const [editModIsCommon, setEditModIsCommon] = React.useState(false);
+  const [editModType, setEditModType] = React.useState<ModuleType>("core");
+  const [editModCountsTowardGpa, setEditModCountsTowardGpa] = React.useState(true);
+  const [editModIsArchived, setEditModIsArchived] = React.useState(false);
   const [editModDesc, setEditModDesc] = React.useState("");
 
   // Edit academic year modal state
@@ -179,6 +271,25 @@ export function AcademicsManager({
   const [editYearEnd, setEditYearEnd] = React.useState("");
   const [editYearCurrent, setEditYearCurrent] = React.useState(false);
 
+  // Edit semester modal state
+  const [editingSemester, setEditingSemester] = React.useState<SemesterItem | null>(null);
+  const [editSemYearId, setEditSemYearId] = React.useState("");
+  const [editSemNumber, setEditSemNumber] = React.useState("1");
+  const [editSemName, setEditSemName] = React.useState("");
+  const [editSemStart, setEditSemStart] = React.useState("");
+  const [editSemEnd, setEditSemEnd] = React.useState("");
+  const [editSemStatus, setEditSemStatus] = React.useState<SemesterStatus>("planned");
+  const [editSemCurrent, setEditSemCurrent] = React.useState(false);
+
+  // Grading scale create/edit modal state
+  const [scaleDialogOpen, setScaleDialogOpen] = React.useState(false);
+  const [editingScale, setEditingScale] = React.useState<GradingScaleItem | null>(null);
+  const [scaleName, setScaleName] = React.useState("");
+  const [scaleIsDefault, setScaleIsDefault] = React.useState(false);
+  const [scaleRules, setScaleRules] = React.useState<GradeRule[]>(
+    DEFAULT_GRADING_SCALE.map((r) => ({ ...r }))
+  );
+
   // Delete dialog state
   const [deleteTarget, setDeleteTarget] = React.useState<DeleteTarget | null>(null);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
@@ -186,15 +297,44 @@ export function AcademicsManager({
   React.useEffect(() => {
     if (isDepartmentScoped) {
       setModDepartmentId(assignedDepartment?.id ?? "");
+      setModIsCommon(false);
     }
   }, [isDepartmentScoped, assignedDepartment?.id]);
+
+  const handleCreateModSemesterChange = (nextSemId: string) => {
+    setModSemesterId(nextSemId);
+    const sem = semesterMap.get(nextSemId);
+    if (sem?.academic_year_id) {
+      setModAcademicYearId(sem.academic_year_id);
+    }
+    if (!isDepartmentScoped && sem) {
+      const scope = resolveModuleDefaultScope(sem.semester_number);
+      setModIsCommon(scope.defaultIsCommon);
+      if (scope.defaultIsCommon) {
+        setModDepartmentId("");
+      }
+    }
+  };
 
   const filteredModules = React.useMemo(() => {
     const query = modSearch.trim().toLowerCase();
     return modules.filter((m) => {
+      if (!modShowArchived && m.is_archived) return false;
+      if (modFilterSemId !== "all" && (m.semester_id ?? "") !== modFilterSemId) {
+        return false;
+      }
+      const rowIsCommon =
+        typeof m.is_common === "boolean" ? m.is_common : m.department_id === null;
       if (!isDepartmentScoped && modFilterDeptId !== "all") {
+        if (modFilterDeptId === "common" && !rowIsCommon) return false;
         if (modFilterDeptId === "unassigned" && m.department_id !== null) return false;
-        if (modFilterDeptId !== "unassigned" && m.department_id !== modFilterDeptId) return false;
+        if (
+          modFilterDeptId !== "common" &&
+          modFilterDeptId !== "unassigned" &&
+          m.department_id !== modFilterDeptId
+        ) {
+          return false;
+        }
       }
       if (!query) return true;
       return (
@@ -203,7 +343,7 @@ export function AcademicsManager({
         (m.description ?? "").toLowerCase().includes(query)
       );
     });
-  }, [modules, modSearch, modFilterDeptId, isDepartmentScoped]);
+  }, [modules, modSearch, modFilterDeptId, modFilterSemId, modShowArchived, isDepartmentScoped]);
 
   const openEditDepartment = (dept: DepartmentItem) => {
     setEditingDepartment(dept);
@@ -216,14 +356,60 @@ export function AcademicsManager({
   };
 
   const openEditModule = (mod: ModuleItem) => {
+    const resolvedType: ModuleType =
+      mod.module_type ?? (mod.is_core === false ? "elective" : "core");
+    const resolvedCommon =
+      typeof mod.is_common === "boolean" ? mod.is_common : mod.department_id === null;
     setEditingModule(mod);
     setEditModCode(mod.code);
     setEditModTitle(mod.title);
     setEditModCredits(String(mod.credits));
     setEditModSemesterId(mod.semester_id ?? "");
+    setEditModAcademicYearId(mod.academic_year_id ?? "");
     setEditModDepartmentId(isDepartmentScoped ? lockedDepartmentId : mod.department_id ?? "");
-    setEditModIsCore(mod.is_core);
+    setEditModIsCommon(isDepartmentScoped ? false : resolvedCommon);
+    setEditModType(resolvedType);
+    setEditModCountsTowardGpa(
+      resolvedType === "non_gpa" ? false : (mod.counts_toward_gpa ?? true)
+    );
+    setEditModIsArchived(Boolean(mod.is_archived));
     setEditModDesc(mod.description ?? "");
+  };
+
+  const openEditSemester = (sem: SemesterItem) => {
+    setEditingSemester(sem);
+    setEditSemYearId(sem.academic_year_id ?? currentAcademicYear?.id ?? "");
+    setEditSemNumber(String(sem.semester_number));
+    setEditSemName(sem.name);
+    const fallbackDates = computeStandardSemesterDates(
+      academicYearMap.get(sem.academic_year_id ?? "")?.start_date ??
+        currentAcademicYear?.start_date,
+      sem.semester_number
+    );
+    setEditSemStart(sem.start_date ?? fallbackDates.start_date);
+    setEditSemEnd(sem.end_date ?? fallbackDates.end_date);
+    setEditSemStatus(sem.status ?? (sem.is_current ? "active" : "planned"));
+    setEditSemCurrent(sem.is_current);
+  };
+
+  const openCreateGradingScale = () => {
+    setEditingScale(null);
+    setScaleName("");
+    setScaleIsDefault(gradingScales.length === 0);
+    setScaleRules(DEFAULT_GRADING_SCALE.map((r) => ({ ...r })));
+    setScaleDialogOpen(true);
+  };
+
+  const openEditGradingScale = (scale: GradingScaleItem) => {
+    setEditingScale(scale);
+    setScaleName(scale.name);
+    setScaleIsDefault(scale.is_default);
+    setScaleRules(
+      (scale.scale_rules ?? []).length > 0
+        ? scale.scale_rules.map((r) => ({ ...r }))
+        : DEFAULT_GRADING_SCALE.map((r) => ({ ...r }))
+    );
+    setScaleDialogOpen(true);
   };
 
   const openEditYear = (year: AcademicYearItem) => {

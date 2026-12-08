@@ -20,7 +20,7 @@ export function BrandShimmerBar({ className, ...props }: BrandShimmerBarProps) {
       )}
       {...props}
     >
-      <div className="h-full w-full animate-pulse rounded-full bg-gradient-to-r from-aurora-violet/80 via-aurora-cyan/90 to-aurora-blue/80 motion-reduce:animate-none" />
+      <div className="aurora-shimmer h-full w-full rounded-full bg-gradient-to-r from-aurora-violet/80 via-aurora-cyan/95 to-aurora-violet/80 motion-reduce:animate-none" />
     </div>
   );
 }
@@ -226,12 +226,12 @@ export function TableLoadingSkeleton({
       )}
 
       <div className="glass-surface overflow-hidden rounded-xl border">
-        <div className="grid grid-cols-12 gap-3 border-b border-border/60 bg-muted/30 px-4 py-3">
+        <div
+          className="grid gap-3 border-b border-border/60 bg-muted/30 px-4 py-3"
+          style={{ gridTemplateColumns: `repeat(${safeCols}, minmax(0, 1fr))` }}
+        >
           {Array.from({ length: safeCols }).map((_, colIdx) => (
-            <div
-              key={`th-skeleton-${colIdx}`}
-              className="col-span-2 first:col-span-4 last:col-span-2"
-            >
+            <div key={`th-skeleton-${colIdx}`} className="min-w-0">
               <Skeleton className="h-3.5 w-20 max-w-full" />
             </div>
           ))}
@@ -241,16 +241,14 @@ export function TableLoadingSkeleton({
           {Array.from({ length: safeRows }).map((_, rowIdx) => (
             <div
               key={`tr-skeleton-${rowIdx}`}
-              className="grid grid-cols-12 items-center gap-3 px-4 py-3.5"
+              className="grid items-center gap-3 px-4 py-3.5"
+              style={{ gridTemplateColumns: `repeat(${safeCols}, minmax(0, 1fr))` }}
             >
               {Array.from({ length: safeCols }).map((__, colIdx) => {
                 const widthClass =
                   COLUMN_WIDTHS[(rowIdx + colIdx) % COLUMN_WIDTHS.length];
                 return (
-                  <div
-                    key={`td-skeleton-${rowIdx}-${colIdx}`}
-                    className="col-span-2 first:col-span-4 last:col-span-2"
-                  >
+                  <div key={`td-skeleton-${rowIdx}-${colIdx}`} className="min-w-0">
                     <Skeleton className={cn("h-4 max-w-full", widthClass)} />
                   </div>
                 );
@@ -261,5 +259,76 @@ export function TableLoadingSkeleton({
       </div>
       <span className="sr-only">{label}</span>
     </div>
+  );
+}
+
+export interface ModalLoadingSkeletonProps {
+  rows?: number;
+  label?: string;
+  className?: string;
+}
+
+/**
+ * Midnight Aurora loading skeleton for modal dialogs and drawers.
+ */
+export function ModalLoadingSkeleton({
+  rows = 3,
+  label = "Loading dialog content",
+  className,
+}: ModalLoadingSkeletonProps) {
+  const safeRows = Math.max(1, rows);
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      aria-label={label}
+      className={cn("space-y-4 py-2", className)}
+    >
+      <BrandShimmerBar />
+      <div className="space-y-3">
+        {Array.from({ length: safeRows }).map((_, idx) => (
+          <div key={`modal-skeleton-${idx}`} className="space-y-2">
+            <Skeleton className="h-3.5 w-28" />
+            <Skeleton className="h-9 w-full rounded-md" />
+          </div>
+        ))}
+      </div>
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+
+export interface AuroraSpinnerProps {
+  size?: "sm" | "md" | "lg";
+  label?: string;
+  className?: string;
+}
+
+const SPINNER_SIZES = {
+  sm: "h-3.5 w-3.5 border-[1.5px]",
+  md: "h-4 w-4 border-2",
+  lg: "h-6 w-6 border-2",
+} as const;
+
+/**
+ * Compact Midnight Aurora spinner for buttons and inline loading indicators,
+ * with automatic prefers-reduced-motion fallback.
+ */
+export function AuroraSpinner({
+  size = "sm",
+  label,
+  className,
+}: AuroraSpinnerProps) {
+  return (
+    <span
+      role={label ? "status" : undefined}
+      aria-label={label}
+      className={cn(
+        "inline-block shrink-0 animate-spin rounded-full border-current border-t-transparent motion-reduce:animate-none",
+        SPINNER_SIZES[size],
+        className
+      )}
+    />
   );
 }

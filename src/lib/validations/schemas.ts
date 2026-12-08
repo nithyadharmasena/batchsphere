@@ -336,6 +336,21 @@ export const portalModulesSchema = z
   .partial()
   .strict();
 
+export const STUDENT_LANDING_PATHS = [
+  "/portal",
+  "/portal/announcements",
+  "/portal/academics",
+  "/portal/events",
+  "/portal/surveys",
+  "/portal/tasks",
+  "/portal/documents",
+  "/portal/directory",
+] as const;
+
+export type StudentLandingPath = (typeof STUDENT_LANDING_PATHS)[number];
+
+export const studentLandingPathSchema = z.enum(STUDENT_LANDING_PATHS);
+
 export const portalPolicySettingsSchema = z
   .object({
     portal_maintenance_mode: z.boolean(),
@@ -343,6 +358,8 @@ export const portalPolicySettingsSchema = z
     allow_unverified_announcements: z.boolean(),
     allow_unverified_document_access: z.boolean(),
     portal_modules: portalModulesSchema.optional(),
+    default_landing_path: studentLandingPathSchema.optional(),
+    enable_content_protection: z.boolean().optional(),
   })
   .strict();
 
@@ -352,6 +369,9 @@ export const gpaPolicySettingsSchema = z
     include_failed_in_gpa: z.boolean(),
     repeat_grade_policy: z.enum(["highest", "latest", "all"]),
     auto_publish_results: z.boolean().default(false),
+    exclude_incomplete_from_gpa: z.boolean().optional(),
+    exclude_withdrawn_from_gpa: z.boolean().optional(),
+    include_absent_as_zero: z.boolean().optional(),
   })
   .strict();
 

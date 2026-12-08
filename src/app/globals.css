@@ -126,21 +126,27 @@
     --popover-foreground: 222 47% 11%;
     --primary: 221 83% 53%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 210 32% 94%;
-    --secondary-foreground: 222 47% 14%;
-    --muted: 210 32% 94%;
-    --muted-foreground: 215 18% 40%;
-    --accent: 210 40% 93%;
-    --accent-foreground: 222 47% 14%;
-    --border: 214 28% 87%;
-    --input: 214 28% 85%;
+    --secondary: 210 32% 93%;
+    --secondary-foreground: 222 47% 13%;
+    --muted: 210 30% 93%;
+    --muted-foreground: 215 22% 35%;
+    --accent: 210 40% 92%;
+    --accent-foreground: 222 47% 13%;
+    --border: 214 28% 85%;
+    --input: 214 28% 83%;
     --ring: 221 83% 53%;
-    --aurora-violet: 221 83% 53%;
-    --aurora-blue: 199 89% 46%;
-    --aurora-cyan: 192 91% 36%;
-    --glass-bg: 0 0% 100% / 0.86;
-    --glass-bg-elevated: 0 0% 100% / 0.94;
-    --glass-border: 214 30% 85% / 0.85;
+    --aurora-violet: 221 83% 50%;
+    --aurora-blue: 199 89% 43%;
+    --aurora-cyan: 192 91% 34%;
+    --glass-bg: 0 0% 100% / 0.88;
+    --glass-bg-elevated: 0 0% 100% / 0.96;
+    --glass-border: 214 30% 82% / 0.9;
+    --shadow-glass: 0 1px 2px rgba(15, 23, 42, 0.05), 0 8px 24px -8px rgba(15, 23, 42, 0.08);
+    --shadow-elevated: 0 4px 14px -2px rgba(15, 23, 42, 0.09), 0 18px 34px -12px rgba(30, 41, 59, 0.14);
+    --aurora-mesh:
+      radial-gradient(60% 45% at 12% 0%, hsl(var(--aurora-violet) / 0.07) 0%, transparent 70%),
+      radial-gradient(50% 40% at 88% 4%, hsl(var(--aurora-cyan) / 0.065) 0%, transparent 72%),
+      radial-gradient(45% 40% at 50% 100%, hsl(var(--aurora-blue) / 0.045) 0%, transparent 75%);
   }
 
   :root[data-theme="graphite"] {
@@ -399,6 +405,23 @@
     @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary;
     background-image: var(--aurora-mesh);
     background-attachment: fixed;
+    overflow-x: clip;
+  }
+
+  [data-protected-content="true"] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  [data-protected-content="true"] input,
+  [data-protected-content="true"] textarea,
+  [data-protected-content="true"] select,
+  [data-protected-content="true"] [contenteditable="true"],
+  [data-protected-content="true"] [contenteditable=""],
+  [data-protected-content="true"] [data-allow-copy="true"],
+  [data-protected-content="true"] [data-allow-copy="true"] * {
+    -webkit-user-select: text;
+    user-select: text;
   }
 }
 
@@ -457,6 +480,11 @@
   .aurora-checkmark-check {
     stroke-dashoffset: 48;
     animation: aurora-checkmark-draw 340ms cubic-bezier(0.22, 1, 0.36, 1) 340ms forwards;
+  }
+
+  .aurora-shimmer {
+    background-size: 200% 100%;
+    animation: aurora-shimmer 1.6s ease-in-out infinite;
   }
 
   .aurora-delay-1 {
@@ -562,6 +590,15 @@
   }
 }
 
+@keyframes aurora-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
 @keyframes aurora-theme-reveal {
   from {
     clip-path: circle(0px at var(--theme-toggle-x, 50%) var(--theme-toggle-y, 50%));
@@ -613,6 +650,11 @@
   .aurora-checkmark-check {
     animation: none !important;
     stroke-dashoffset: 0 !important;
+  }
+
+  .aurora-shimmer {
+    animation: none !important;
+    background-position: 0 0 !important;
   }
 
   ::view-transition-old(root),

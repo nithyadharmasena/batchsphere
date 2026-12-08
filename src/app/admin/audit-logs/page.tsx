@@ -1,6 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { requirePermission } from "@/lib/auth/permissions";
 import {
+  enrichAuditLogRows,
+  fetchAuditCustomRoleLabels,
+  type MinimalSupabaseTableReader,
+} from "@/lib/audit";
+import {
   AuditLogsViewer,
   type AuditLogRow,
 } from "@/components/admin/audit-logs-viewer";
@@ -42,6 +47,15 @@ export default async function AdminAuditLogsPage() {
     console.error("[admin/audit-logs] Failed to load initial audit logs:", error.message);
   }
 
+  const dbReader = supabase as unknown as MinimalSupabaseTableReader;
+  const [enrichedLogs, customRoles] = await Promise.all([
+    enrichAuditLogRows(
+      dbReader,
+      (logs ?? []) as unknown as Array<Record<string, unknown>>
+    ),
+    fetchAuditCustomRoleLabels(dbReader),
+  ]);
+
   const total = count ?? 0;
 
   return (
@@ -49,12 +63,12 @@ export default async function AdminAuditLogsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Audit Logs</h1>
         <p className="text-sm text-muted-foreground">
-          Immutable log of administrative operations, student portal activity, role changes, and data imports.
+          Immutable log of administrative operations, student portal activity, historical role snapshots, and data imports.
         </p>
       </div>
 
       <AuditLogsViewer
-        initialLogs={(logs ?? []) as unknown as AuditLogRow[]}
+        initialLogs={enrichedLogs as unknown as AuditLogRow[]}
         initialPagination={{
           page: 1,
           limit: INITIAL_PAGE_SIZE,
@@ -62,6 +76,7 @@ export default async function AdminAuditLogsPage() {
           totalPages: Math.max(1, Math.ceil(total / INITIAL_PAGE_SIZE)),
         }}
         isSuperAdmin={isSuperAdmin}
+        initialCustomRoles={customRoles}
         initialError={
           error ? "Unable to load audit logs right now. Please refresh to try again." : null
         }

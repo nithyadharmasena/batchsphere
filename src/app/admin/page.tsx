@@ -121,7 +121,7 @@ export default async function AdminDashboardPage() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       {/* Dashboard Hero Header */}
       <div className="glass-surface relative overflow-hidden rounded-xl border p-5 sm:p-6">
         <div
@@ -129,15 +129,15 @@ export default async function AdminDashboardPage() {
           className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-aurora-violet/60 to-transparent"
         />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
+          <div className="min-w-0 space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-full border border-aurora-violet/25 bg-aurora-violet/10 px-2.5 py-0.5 text-[11px] font-medium text-aurora-violet dark:text-aurora-cyan">
-              <Sparkles className="h-3 w-3" />
+              <Sparkles className="h-3 w-3 shrink-0" />
               Command Center
             </div>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            <h1 className="break-words text-2xl font-semibold tracking-tight sm:text-3xl">
               Batch Admin Dashboard
             </h1>
-            <p className="text-sm text-muted-foreground">
+            <p className="break-words text-sm text-muted-foreground">
               Real-time overview of your batch community, verification queue, and operations.
             </p>
           </div>
@@ -176,23 +176,27 @@ export default async function AdminDashboardPage() {
       )}
 
       {/* KPI Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {stats.map((stat) => {
           const Icon = stat.icon;
           return (
-            <Link key={stat.label} href={stat.href} className="group block rounded-xl aurora-ring">
+            <Link
+              key={stat.label}
+              href={stat.href}
+              className="group block min-w-0 rounded-xl aurora-ring"
+            >
               <Card
                 className={cn(
-                  "glass-surface h-full rounded-xl transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-elevated",
+                  "glass-surface flex h-full min-w-0 flex-col justify-between rounded-xl transition-all duration-200 group-hover:-translate-y-0.5 group-hover:shadow-elevated",
                   stat.glowClass
                 )}
               >
-                <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
-                  <div className="space-y-1">
-                    <CardDescription className="text-xs font-medium text-muted-foreground">
+                <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 pb-3">
+                  <div className="min-w-0 space-y-1">
+                    <CardDescription className="line-clamp-2 break-words text-xs font-medium text-muted-foreground">
                       {stat.label}
                     </CardDescription>
-                    <div className="text-3xl font-bold tracking-tight tabular-nums text-foreground">
+                    <div className="break-words text-2xl font-bold tracking-tight tabular-nums text-foreground sm:text-3xl">
                       {stat.value}
                     </div>
                   </div>
@@ -205,9 +209,9 @@ export default async function AdminDashboardPage() {
                     <Icon className="h-4 w-4" />
                   </div>
                 </CardHeader>
-                <CardContent className="flex items-center justify-between pt-0 text-xs text-muted-foreground">
-                  <span>{stat.subtitle}</span>
-                  <ArrowUpRight className="h-3.5 w-3.5 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
+                <CardContent className="flex items-center justify-between gap-2 pt-0 text-xs text-muted-foreground">
+                  <span className="line-clamp-2 min-w-0 break-words">{stat.subtitle}</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0 opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:opacity-100" />
                 </CardContent>
               </Card>
             </Link>
@@ -216,23 +220,23 @@ export default async function AdminDashboardPage() {
       </div>
 
       {/* Activity Panels */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card className="glass-surface rounded-xl">
-          <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card className="glass-surface min-w-0 rounded-xl">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aurora-violet/25 bg-aurora-violet/15 text-aurora-violet">
                 <Megaphone className="h-4 w-4" />
               </div>
-              <div>
-                <CardTitle className="text-base">Recent Announcements</CardTitle>
-                <CardDescription className="text-xs">
+              <div className="min-w-0">
+                <CardTitle className="break-words text-base">Recent Announcements</CardTitle>
+                <CardDescription className="break-words text-xs">
                   Latest notices published to the batch
                 </CardDescription>
               </div>
             </div>
             <Link
               href="/admin/announcements"
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline aurora-ring rounded"
+              className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-primary hover:underline aurora-ring"
             >
               View all
               <ArrowUpRight className="h-3 w-3" />
@@ -240,7 +244,7 @@ export default async function AdminDashboardPage() {
           </CardHeader>
           <CardContent className="pt-4">
             {(recentAnnouncements ?? []).length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 py-10 text-center">
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 px-4 py-10 text-center">
                 <Megaphone className="mb-2 h-6 w-6 text-muted-foreground/60" />
                 <p className="text-sm font-medium text-foreground">No announcements yet</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -252,10 +256,12 @@ export default async function AdminDashboardPage() {
                 {recentAnnouncements?.map((a) => (
                   <div
                     key={a.id}
-                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                    className="flex items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <p className="truncate text-sm font-medium text-foreground">{a.title}</p>
+                      <p className="line-clamp-2 break-words text-sm font-medium text-foreground">
+                        {a.title}
+                      </p>
                       <p className="text-xs text-muted-foreground">
                         {formatDateTime(a.published_at)}
                       </p>
@@ -279,22 +285,22 @@ export default async function AdminDashboardPage() {
           </CardContent>
         </Card>
 
-        <Card className="glass-surface rounded-xl">
-          <CardHeader className="flex flex-row items-center justify-between border-b border-border/60 pb-4">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan">
+        <Card className="glass-surface min-w-0 rounded-xl">
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-aurora-cyan/25 bg-aurora-cyan/15 text-aurora-cyan">
                 <History className="h-4 w-4" />
               </div>
-              <div>
-                <CardTitle className="text-base">Recent Audit Activity</CardTitle>
-                <CardDescription className="text-xs">
+              <div className="min-w-0">
+                <CardTitle className="break-words text-base">Recent Audit Activity</CardTitle>
+                <CardDescription className="break-words text-xs">
                   Latest administrative actions recorded
                 </CardDescription>
               </div>
             </div>
             <Link
               href="/admin/audit-logs"
-              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline aurora-ring rounded"
+              className="inline-flex shrink-0 items-center gap-1 rounded text-xs font-medium text-primary hover:underline aurora-ring"
             >
               Audit logs
               <ArrowUpRight className="h-3 w-3" />
@@ -302,7 +308,7 @@ export default async function AdminDashboardPage() {
           </CardHeader>
           <CardContent className="pt-4">
             {(recentAudit ?? []).length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 py-10 text-center">
+              <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border/70 px-4 py-10 text-center">
                 <History className="mb-2 h-6 w-6 text-muted-foreground/60" />
                 <p className="text-sm font-medium text-foreground">No audit activity yet</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
@@ -314,13 +320,13 @@ export default async function AdminDashboardPage() {
                 {recentAudit?.map((log) => (
                   <div
                     key={log.id}
-                    className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                    className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0"
                   >
-                    <div className="min-w-0 space-y-0.5">
-                      <p className="truncate font-mono text-xs font-medium text-foreground">
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="break-words font-mono text-xs font-medium text-foreground">
                         {log.action}
                       </p>
-                      <p className="text-xs capitalize text-muted-foreground">
+                      <p className="break-words text-xs capitalize text-muted-foreground">
                         {log.entity_type.replace(/_/g, " ")}
                       </p>
                     </div>

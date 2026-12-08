@@ -16,25 +16,36 @@ interface StudentLoginFormProps {
   logoUrl?: string | null;
 }
 
-function resolveSafePortalRedirect(raw: string | null): string {
-  if (!raw) return "/portal";
+export function sanitizeRedirectPath(
+  raw: string | null | undefined,
+  fallback = "/portal"
+): string {
+  if (!raw || typeof raw !== "string") return fallback;
   const trimmed = raw.trim();
+  const isPortalPath =
+    trimmed === "/portal" ||
+    trimmed.startsWith("/portal/") ||
+    trimmed.startsWith("/portal?") ||
+    trimmed.startsWith("/portal#");
   if (
-    !trimmed.startsWith("/portal") ||
+    !isPortalPath ||
     trimmed.startsWith("//") ||
     trimmed.includes("\\") ||
+    /^\/(%2f|%5c)/i.test(trimmed) ||
     /[\x00-\x1f\x7f]/.test(trimmed)
   ) {
-    return "/portal";
+    return fallback;
   }
   try {
     const parsed = new URL(trimmed, "http://localhost");
-    if (parsed.origin !== "http://localhost" || !parsed.pathname.startsWith("/portal")) {
-      return "/portal";
+    const validPath =
+      parsed.pathname === "/portal" || parsed.pathname.startsWith("/portal/");
+    if (parsed.origin !== "http://localhost" || !validPath) {
+      return fallback;
     }
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
-    return "/portal";
+    return fallback;
   }
 }
 
@@ -61,7 +72,7 @@ export function StudentLoginForm({
   const [dateOfBirth, setDateOfBirth] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
-  const [redirectTo, setRedirectTo] = React.useState("/portal");
+  const [explicitDeepLink, setExplicitDeepLink] = React.useState<string | null>(null);
   const [logoError, setLogoError] = React.useState(false);
 
   const safeLogoUrl = React.useMemo(() => resolveSafeLogo(logoUrl), [logoUrl]);
@@ -69,7 +80,15 @@ export function StudentLoginForm({
 
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    setRedirectTo(resolveSafePortalRedirect(params.get("redirectTo")));
+    const rawRedirect = params.get("redirectTo");
+    if (rawRedirect && rawRedirect.trim().length > 0) {
+      const sanitized = sanitizeRedirectPath(rawRedirect, "");
+      if (sanitized && sanitized !== "/portal") {
+        setExplicitDeepLink(sanitized);
+        return;
+      }
+    }
+    setExplicitDeepLink(null);
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -110,8 +129,11 @@ export function StudentLoginForm({
         return;
       }
 
+      const destination =
+        explicitDeepLink ?? sanitizeRedirectPath(payload?.redirectTo, "/portal");
+
       toast.success("Welcome back to your student portal");
-      router.push(redirectTo);
+      router.push(destination);
       router.refresh();
     } catch {
       const msg = "Network error while verifying your credentials. Please try again.";

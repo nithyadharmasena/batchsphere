@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { getAuthContext, hasPermission } from "@/lib/auth/permissions";
 import {
   canAccessDepartmentResource,
@@ -307,7 +306,13 @@ function mapStudentDbError(
         { status: 400 }
       );
     case "42501":
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      return NextResponse.json(
+        {
+          error:
+            "You do not have permission to modify this student record (check role or department scope).",
+        },
+        { status: 403 }
+      );
     case "PGRST116":
       return NextResponse.json({ error: "Student not found" }, { status: 404 });
     default: {
@@ -666,9 +671,9 @@ export async function PATCH(request: Request) {
   }
 
   const { id, ...fields } = parsed.data;
-  const admin = createAdminClient();
+  const supabase = await createClient();
 
-  const { data: existing, error: readErr } = await admin
+  const { data: existing, error: readErr } = await supabase
     .from("students")
     .select("*, department:departments(*)")
     .eq("id", id)
@@ -861,7 +866,7 @@ export async function PATCH(request: Request) {
     );
   }
 
-  const { data, error } = await admin
+  const { data, error } = await supabase
     .from("students")
     .update(updatePayload)
     .eq("id", id)
@@ -899,7 +904,7 @@ export async function DELETE(request: Request) {
   if (!ctx) {
     return NextResponse.json({ error: "Authentication required" }, { status: 401 });
   }
-  if (!hasPermission(ctx, "students.edit")) {
+  if (!hasPermission(ctx, "students.edit") && !hasPermission(ctx, "students.delete")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -926,8 +931,8 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const admin = createAdminClient();
-  const { data: existing, error: readErr } = await admin
+  const supabase = await createClient();
+  const { data: existing, error: readErr } = await supabase
     .from("students")
     .select("id, registration_number, email, department_id")
     .eq("id", parsed.data.id)
@@ -946,7 +951,7 @@ export async function DELETE(request: Request) {
     );
   }
 
-  const { data: deleted, error } = await admin
+  const { data: deleted, error } = await supabase
     .from("students")
     .delete()
     .eq("id", parsed.data.id)

@@ -268,11 +268,16 @@ export function AppShell({
 
   React.useEffect(() => {
     if (!mobileOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMobileOpen(false);
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, [mobileOpen]);
 
   const handleSignOut = async () => {
@@ -322,7 +327,7 @@ export function AppShell({
       <div className="flex h-14 items-center justify-between border-b border-border/60 px-4">
         <Link
           href={mode === "admin" ? "/admin" : "/portal"}
-          className="flex items-center gap-2.5 rounded-md aurora-ring"
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md aurora-ring"
         >
           {resolvedLogoUrl ? (
             <Image
@@ -460,10 +465,10 @@ export function AppShell({
           aria-label="Navigation menu"
         >
           <div
-            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm animate-in fade-in-0 duration-200"
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm animate-in fade-in-0 duration-200 motion-reduce:animate-none"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="glass-elevated relative z-10 w-72 max-w-[85vw] border-r shadow-elevated animate-in slide-in-from-left duration-200">
+          <aside className="glass-elevated relative z-10 w-72 max-w-[85vw] border-r shadow-elevated animate-in slide-in-from-left duration-200 motion-reduce:animate-none">
             {SidebarContent}
           </aside>
         </div>
@@ -471,8 +476,8 @@ export function AppShell({
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="glass-surface sticky top-0 z-30 flex h-14 items-center justify-between gap-4 border-b px-4 lg:px-6">
-          <div className="flex flex-1 items-center gap-3">
+        <header className="glass-surface sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b px-4 sm:gap-4 lg:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
               aria-label="Open navigation menu"
@@ -484,7 +489,7 @@ export function AppShell({
             <GlobalSearchDialog appName={resolvedAppName} />
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1.5">
             <Button
               variant="ghost"
               size="icon"
@@ -540,7 +545,7 @@ export function AppShell({
                   side="bottom"
                   align="end"
                   sideOffset={8}
-                  className="glass-elevated z-50 w-64 rounded-lg border p-1.5 text-popover-foreground shadow-elevated animate-in fade-in-0 zoom-in-95"
+                  className="glass-elevated z-50 w-64 max-w-[calc(100vw-1rem)] rounded-lg border p-1.5 text-popover-foreground shadow-elevated animate-in fade-in-0 zoom-in-95 motion-reduce:animate-none"
                 >
                   <div className="flex items-center gap-2.5 px-2 py-2">
                     <UserAvatar
@@ -618,7 +623,7 @@ export function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 p-4 lg:p-6">
+        <main className="min-w-0 flex-1 p-4 lg:p-6">
           <div className="aurora-page-enter mx-auto max-w-7xl space-y-6">{children}</div>
         </main>
       </div>

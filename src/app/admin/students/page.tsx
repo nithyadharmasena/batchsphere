@@ -121,7 +121,8 @@ export default async function AdminStudentsPage({
   const sortAsc = sp.dir !== "desc";
 
   const canImportExport = hasPermission(ctx, "students.import_export");
-  const canEdit = hasPermission(ctx, "students.edit") || hasPermission(ctx, "students.create");
+  const canCreate = hasPermission(ctx, "students.create");
+  const canEdit = hasPermission(ctx, "students.edit");
 
   const supabase = await createClient();
 
@@ -270,6 +271,7 @@ export default async function AdminStudentsPage({
             | "created_at"
           >
         >}
+        canCreate={canCreate}
         canEdit={canEdit}
         canImportExport={canImportExport}
         isDepartmentScoped={deptScope.scoped}

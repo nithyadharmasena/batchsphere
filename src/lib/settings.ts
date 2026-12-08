@@ -1,6 +1,5 @@
 import { cache } from "react";
 import "server-only";
-import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   DEFAULT_THEME_ID,
@@ -9,12 +8,14 @@ import {
   type ThemeId,
 } from "@/lib/themes/catalog";
 import {
+  STUDENT_LANDING_PATHS,
   batchInfoSettingsSchema,
   gpaPolicySettingsSchema,
   portalPolicySettingsSchema,
   privacyPolicySettingsSchema,
   registrationPolicySettingsSchema,
   systemPreferencesSettingsSchema,
+  type StudentLandingPath,
 } from "@/lib/validations/schemas";
 import type {
   GpaPolicySettings,
@@ -63,12 +64,17 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettingsMap = {
     allow_unverified_announcements: true,
     allow_unverified_document_access: false,
     portal_modules: DEFAULT_PORTAL_MODULES,
+    default_landing_path: "/portal",
+    enable_content_protection: false,
   },
   gpa_policy: {
     decimal_places: 2,
     include_failed_in_gpa: true,
     repeat_grade_policy: "highest",
     auto_publish_results: false,
+    exclude_incomplete_from_gpa: true,
+    exclude_withdrawn_from_gpa: true,
+    include_absent_as_zero: false,
   },
   privacy_policy: {
     directory_visibility: "active_only",
@@ -217,6 +223,7 @@ function resolveStoredSetting<K extends SystemSettingKey>(
  * misleading defaults.
  */
 export async function getSystemSettings(): Promise<SystemSettingsMap> {
+  const { createClient } = await import("@/lib/supabase/server");
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("system_settings")
@@ -455,6 +462,55 @@ export const getGpaPolicy = cache(async (): Promise<GpaPolicySettings> => {
     return defaults;
   }
 });
+
+export { STUDENT_LANDING_PATHS, type StudentLandingPath };
+
+const LANDING_PATH_TO_MODULE_KEY: Partial<Record<StudentLandingPath, PortalModuleKey>> = {
+  "/portal/announcements": "announcements",
+  "/portal/academics": "academics",
+  "/portal/events": "events",
+  "/portal/surveys": "surveys",
+  "/portal/tasks": "tasks",
+  "/portal/documents": "documents",
+  "/portal/directory": "directory",
+};
+
+const STUDENT_LANDING_PATH_SET = new Set<string>(STUDENT_LANDING_PATHS);
+
+/**
+ * Resolves the post-login landing path for students from `portal_policy`.
+ * Validates against `STUDENT_LANDING_PATHS` and verifies that any mapped
+ * `portal_modules` entry is enabled and neither hidden nor under maintenance,
+ * falling back safely to `"/portal"`.
+ */
+export function resolveStudentLandingPath(
+  portalPolicy?: Partial<PortalPolicySettings> | null
+): StudentLandingPath {
+  const candidate = portalPolicy?.default_landing_path;
+  if (typeof candidate !== "string" || !STUDENT_LANDING_PATH_SET.has(candidate)) {
+    return "/portal";
+  }
+
+  const landingPath = candidate as StudentLandingPath;
+  if (landingPath === "/portal") {
+    return "/portal";
+  }
+
+  const moduleKey = LANDING_PATH_TO_MODULE_KEY[landingPath];
+  if (moduleKey) {
+    const modConfig = portalPolicy?.portal_modules?.[moduleKey];
+    if (
+      modConfig &&
+      (modConfig.enabled === false ||
+        modConfig.visibility === "hidden" ||
+        modConfig.visibility === "maintenance")
+    ) {
+      return "/portal";
+    }
+  }
+
+  return landingPath;
+}
 
 /**
  * Per-request cached loader for `registration_policy` using the server-only

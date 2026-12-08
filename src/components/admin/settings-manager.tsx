@@ -30,22 +30,29 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { triggerSuccessFeedback } from "@/components/ui/success-feedback";
+import {
+  triggerFailureFeedback,
+  triggerSuccessFeedback,
+} from "@/components/ui/success-feedback";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useThemePalette } from "@/components/theme-provider";
 import {
   DEFAULT_THEME_ID,
   THEME_CATALOG,
   THEME_IDS,
+  getThemeDefinition,
   type ThemeId,
 } from "@/lib/themes/catalog";
 import {
   PORTAL_MODULE_KEYS,
+  STUDENT_LANDING_PATHS,
   batchInfoSettingsSchema,
   gpaPolicySettingsSchema,
   portalPolicySettingsSchema,
   privacyPolicySettingsSchema,
   registrationPolicySettingsSchema,
   systemPreferencesSettingsSchema,
+  type StudentLandingPath,
 } from "@/lib/validations/schemas";
 import type {
   PortalModuleConfig,
@@ -100,6 +107,58 @@ const PORTAL_MODULE_META: Record<
     description: "In-app alert feed and broadcast messages.",
   },
 };
+
+const STUDENT_LANDING_PAGE_OPTIONS: ReadonlyArray<{
+  path: StudentLandingPath;
+  label: string;
+  moduleKey?: PortalModuleKey;
+}> = [
+  { path: "/portal", label: "Overview Dashboard (/portal)" },
+  {
+    path: "/portal/announcements",
+    label: "Announcements (/portal/announcements)",
+    moduleKey: "announcements",
+  },
+  {
+    path: "/portal/academics",
+    label: "Academics & GPA (/portal/academics)",
+    moduleKey: "academics",
+  },
+  {
+    path: "/portal/events",
+    label: "Events & Calendar (/portal/events)",
+    moduleKey: "events",
+  },
+  {
+    path: "/portal/surveys",
+    label: "Surveys & Polls (/portal/surveys)",
+    moduleKey: "surveys",
+  },
+  {
+    path: "/portal/tasks",
+    label: "Tasks & Submissions (/portal/tasks)",
+    moduleKey: "tasks",
+  },
+  {
+    path: "/portal/documents",
+    label: "Documents & Resources (/portal/documents)",
+    moduleKey: "documents",
+  },
+  {
+    path: "/portal/directory",
+    label: "Student Directory (/portal/directory)",
+    moduleKey: "directory",
+  },
+];
+
+function applyDomThemePreview(themeId: string) {
+  if (typeof document === "undefined") return;
+  const def = getThemeDefinition(themeId);
+  document.documentElement.dataset.theme = def.id;
+  document.documentElement.classList.remove("light", "dark");
+  document.documentElement.classList.add(def.modeHint);
+  document.documentElement.style.colorScheme = def.modeHint;
+}
 
 function normalizePortalModules(
   raw?: Partial<Record<PortalModuleKey, PortalModuleConfig>>
@@ -208,6 +267,7 @@ function ToggleRow({
 
 export function SettingsManager() {
   const router = useRouter();
+  const { setPalette } = useThemePalette("admin");
   const [activeTab, setActiveTab] = React.useState<TabId>("general");
   const [savedSettings, setSavedSettings] = React.useState<SystemSettingsMap | null>(null);
   const [draftSettings, setDraftSettings] = React.useState<SystemSettingsMap | null>(null);
@@ -238,17 +298,17 @@ export function SettingsManager() {
   React.useEffect(() => {
     if (typeof document === "undefined") return;
     if (previewThemeId) {
-      document.documentElement.dataset.theme = previewThemeId;
+      applyDomThemePreview(previewThemeId);
       return;
     }
     const savedPalette = savedSettings?.batch_info.theme_palette;
     const draftPalette = draftSettings?.batch_info.theme_palette;
     if (draftPalette && savedPalette && draftPalette !== savedPalette) {
-      document.documentElement.dataset.theme = draftPalette;
+      applyDomThemePreview(draftPalette);
     } else if (savedPalette) {
-      document.documentElement.dataset.theme = savedPalette;
+      applyDomThemePreview(savedPalette);
     } else if (initialDomThemeRef.current) {
-      document.documentElement.dataset.theme = initialDomThemeRef.current;
+      applyDomThemePreview(initialDomThemeRef.current);
     }
   }, [
     previewThemeId,
@@ -322,9 +382,10 @@ export function SettingsManager() {
     setFieldErrors({});
     setConflictError(null);
     if (typeof document !== "undefined") {
-      document.documentElement.dataset.theme =
+      applyDomThemePreview(
         savedSettings.batch_info.theme_palette ??
-        (initialDomThemeRef.current || DEFAULT_THEME_ID);
+          (initialDomThemeRef.current || DEFAULT_THEME_ID)
+      );
     }
     toast.info("Unsaved changes discarded.");
   };
@@ -361,6 +422,10 @@ export function SettingsManager() {
     if (Object.keys(validationErrors).length > 0) {
       setFieldErrors(validationErrors);
       toast.error("Please fix the highlighted validation errors before saving.");
+      triggerFailureFeedback({
+        title: "Validation Failed",
+        description: "Please fix the highlighted setting errors before saving.",
+      });
       return;
     }
 
@@ -388,6 +453,11 @@ export function SettingsManager() {
             "Settings were updated by another administrator while you were editing. Reload the latest values before retrying so no changes are overwritten."
           );
           toast.error("Settings changed elsewhere. Reload required.");
+          triggerFailureFeedback({
+            title: "Concurrent Update Detected",
+            description:
+              "Settings were updated by another administrator. Reload latest settings before retrying.",
+          });
           return;
         }
 
@@ -416,9 +486,9 @@ export function SettingsManager() {
       setDraftSettings(structuredClone(updatedSaved));
       setDomainsInput(updatedSaved.registration_policy.allowed_email_domains.join(", "));
       setPreviewThemeId(null);
-      if (typeof document !== "undefined" && updatedSaved.batch_info.theme_palette) {
+      if (updatedSaved.batch_info.theme_palette) {
         initialDomThemeRef.current = updatedSaved.batch_info.theme_palette;
-        document.documentElement.dataset.theme = updatedSaved.batch_info.theme_palette;
+        setPalette(updatedSaved.batch_info.theme_palette, { userOverride: false });
       }
       toast.success("System settings saved.");
       triggerSuccessFeedback({
@@ -427,7 +497,12 @@ export function SettingsManager() {
       });
       router.refresh();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to save settings.");
+      const errorMsg = err instanceof Error ? err.message : "Failed to save settings.";
+      toast.error(errorMsg);
+      triggerFailureFeedback({
+        title: "Failed to Save Settings",
+        description: errorMsg,
+      });
     } finally {
       setSaving(false);
     }
@@ -725,13 +800,25 @@ export function SettingsManager() {
                 const nextEnabled = enabledThemes.includes(id)
                   ? enabledThemes
                   : [...enabledThemes, id];
+                const nextStudent =
+                  studentEnabledThemes.length === 0
+                    ? []
+                    : studentEnabledThemes.length === 1 &&
+                        studentEnabledThemes[0] === selectedPalette
+                      ? [id]
+                      : studentEnabledThemes.includes(id)
+                        ? studentEnabledThemes
+                        : [...studentEnabledThemes, id];
+                const modeHint = getThemeDefinition(id).modeHint;
                 setPreviewThemeId(null);
                 setDraftSettings({
                   ...draftSettings,
                   batch_info: {
                     ...draftSettings.batch_info,
                     theme_palette: id,
+                    default_theme: modeHint,
                     enabled_themes: nextEnabled,
+                    student_enabled_themes: nextStudent,
                   },
                 });
               };
@@ -1059,6 +1146,103 @@ export function SettingsManager() {
                   })
                 }
               />
+
+              <div className="space-y-1.5 rounded-md border p-3">
+                <label htmlFor="default_landing_path" className="text-xs font-medium">
+                  Default Student Post-Login Landing Page
+                </label>
+                <p className="text-xs text-muted-foreground">
+                  Choose where students land immediately after signing in when no deep-link URL was
+                  requested. If a chosen module is hidden or under maintenance, students safely fall
+                  back to <code className="rounded bg-muted px-1 py-0.5 font-mono">/portal</code>.
+                </p>
+                <Select
+                  value={
+                    STUDENT_LANDING_PATHS.includes(
+                      (draftSettings.portal_policy.default_landing_path ??
+                        "/portal") as StudentLandingPath
+                    )
+                      ? (draftSettings.portal_policy.default_landing_path ?? "/portal")
+                      : "/portal"
+                  }
+                  onValueChange={(value) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      portal_policy: {
+                        ...draftSettings.portal_policy,
+                        default_landing_path: value as StudentLandingPath,
+                      },
+                    })
+                  }
+                >
+                  <SelectTrigger id="default_landing_path" className="max-w-md">
+                    <SelectValue placeholder="Select student landing page" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {STUDENT_LANDING_PAGE_OPTIONS.map((opt) => (
+                      <SelectItem key={opt.path} value={opt.path}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {(() => {
+                  const currentLanding = (draftSettings.portal_policy.default_landing_path ??
+                    "/portal") as StudentLandingPath;
+                  const selectedOption = STUDENT_LANDING_PAGE_OPTIONS.find(
+                    (o) => o.path === currentLanding
+                  );
+                  if (!selectedOption?.moduleKey) return null;
+                  const modCfg = normalizePortalModules(
+                    draftSettings.portal_policy.portal_modules
+                  )[selectedOption.moduleKey];
+                  if (
+                    modCfg.enabled === false ||
+                    modCfg.visibility === "hidden" ||
+                    modCfg.visibility === "maintenance"
+                  ) {
+                    return (
+                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                        Note: {PORTAL_MODULE_META[selectedOption.moduleKey].label} is currently{" "}
+                        {modCfg.visibility === "maintenance" ? "in maintenance" : "hidden/disabled"},
+                        so student logins will automatically redirect to{" "}
+                        <code className="font-mono">/portal</code> until it is visible again.
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
+                {err("portal_policy.default_landing_path")}
+              </div>
+
+              <div className="space-y-2">
+                <ToggleRow
+                  id="enable_content_protection"
+                  label="Content Copy Deterrence"
+                  description="Deter casual right-click context menus, text dragging, and clipboard copy on read-only student portal views while preserving full keyboard navigation and form input editing."
+                  checked={draftSettings.portal_policy.enable_content_protection ?? false}
+                  onChange={(checked) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      portal_policy: {
+                        ...draftSettings.portal_policy,
+                        enable_content_protection: checked,
+                      },
+                    })
+                  }
+                />
+                <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">
+                  Transparency &amp; Accessibility Note: Client-side copy deterrence only discourages
+                  accidental or casual copying on read-only portal pages without interfering with{" "}
+                  <code className="rounded bg-muted px-1 py-0.5 font-mono">Tab</code> /{" "}
+                  <code className="rounded bg-muted px-1 py-0.5 font-mono">Enter</code> /{" "}
+                  <code className="rounded bg-muted px-1 py-0.5 font-mono">Escape</code> keyboard
+                  navigation, screen readers, or form fields. Authoritative data protection is
+                  enforced server-side via Supabase Row-Level Security (RLS), authenticated session
+                  validation, and short-lived signed document URLs.
+                </p>
+                {err("portal_policy.enable_content_protection")}
+              </div>
             </CardContent>
           </Card>
 
@@ -1313,6 +1497,66 @@ export function SettingsManager() {
                 })
               }
             />
+
+            <div className="space-y-3 border-t border-border/60 pt-4">
+              <div className="space-y-0.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Special Result Status Rules
+                </h4>
+                <p className="text-xs text-muted-foreground">
+                  Configure how incomplete, withdrawn, and absent examination entries affect credit
+                  denominators and weighted GPA calculations.
+                </p>
+              </div>
+
+              <ToggleRow
+                id="exclude_incomplete_from_gpa"
+                label="Exclude Incomplete (I) from GPA"
+                description="Omit incomplete (I) module results from GPA credit denominators until a final grade is recorded."
+                checked={draftSettings.gpa_policy.exclude_incomplete_from_gpa ?? true}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    gpa_policy: {
+                      ...draftSettings.gpa_policy,
+                      exclude_incomplete_from_gpa: checked,
+                    },
+                  })
+                }
+              />
+
+              <ToggleRow
+                id="exclude_withdrawn_from_gpa"
+                label="Exclude Withdrawn (W) from GPA"
+                description="Omit officially withdrawn (W) module enrolments from semester and cumulative GPA calculations."
+                checked={draftSettings.gpa_policy.exclude_withdrawn_from_gpa ?? true}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    gpa_policy: {
+                      ...draftSettings.gpa_policy,
+                      exclude_withdrawn_from_gpa: checked,
+                    },
+                  })
+                }
+              />
+
+              <ToggleRow
+                id="include_absent_as_zero"
+                label="Count Absent (AB) as 0.0 Grade Point"
+                description="Include absent (AB) examination entries as 0.0 grade points in GPA denominators (when disabled, absent entries are excluded from GPA)."
+                checked={draftSettings.gpa_policy.include_absent_as_zero ?? false}
+                onChange={(checked) =>
+                  setDraftSettings({
+                    ...draftSettings,
+                    gpa_policy: {
+                      ...draftSettings.gpa_policy,
+                      include_absent_as_zero: checked,
+                    },
+                  })
+                }
+              />
+            </div>
           </CardContent>
         </Card>
         </TabsContent>
